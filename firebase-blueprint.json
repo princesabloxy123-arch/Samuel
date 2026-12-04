@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private client and partner lawyer profile with PII isolation",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "cpfOrCnpj": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "clientType": { "type": "string", "enum": ["cliente", "vendedor_commodities", "advogado_parceiro"] },
+        "role": { "type": "string", "enum": ["client", "admin"] },
+        "cityState": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "clientType", "role", "createdAt", "updatedAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Administrator privilege registry document",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "OfficeSettings": {
+      "title": "OfficeSettings",
+      "description": "Public office configuration including WhatsApp number and banner text",
+      "type": "object",
+      "properties": {
+        "whatsappNumber": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9]{8,20}$" },
+        "officeName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "oabNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "cityState": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "bannerHeadline": { "type": "string", "minLength": 5, "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["whatsappNumber", "officeName", "oabNumber", "cityState", "bannerHeadline", "updatedAt"]
+    },
+    "LawyerMember": {
+      "title": "LawyerMember",
+      "description": "Partner lawyer listed on the firm banner and control panel",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "oab": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "specialty": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["active", "pending"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "oab", "specialty", "city", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LegalProcess": {
+      "title": "LegalProcess",
+      "description": "Active legal process operating under the office control panel",
+      "type": "object",
+      "properties": {
+        "processNumber": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "area": { "type": "string", "enum": ["Consignados", "Consumidor", "Trabalhista", "Civil", "Previdenciário", "Commodities"] },
+        "court": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "responsibleLawyer": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "clientUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["Em Análise", "Em Operação", "Audiência Marcada", "Sentença Favorável", "Concluído"] },
+        "estimatedValue": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public_summary", "private_client"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["processNumber", "title", "area", "court", "responsibleLawyer", "clientName", "status", "estimatedValue", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CaseInquiry": {
+      "title": "CaseInquiry",
+      "description": "Client situation description, research context, and indicated laws/process",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "clientPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "area": { "type": "string", "enum": ["Consignados", "Consumidor", "Trabalhista", "Civil", "Previdenciário", "Commodities", "Outro"] },
+        "situationContext": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "indicatedLaws": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "indicatedProcess": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Registrado", "Em Análise", "Respondido", "Encerrado"] },
+        "lawyerNotes": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "clientName", "area", "situationContext", "indicatedLaws", "indicatedProcess", "status", "createdAt", "updatedAt"]
+    },
+    "CommodityOffer": {
+      "title": "CommodityOffer",
+      "description": "Private commodity sale negotiation proposal (Ouro, Prata, Bronze, Bonde)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sellerPhone": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "assetType": { "type": "string", "enum": ["Ouro", "Prata", "Bronze", "Bonde"] },
+        "quantityLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "purityOrGrade": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "askingPriceBrl": { "type": "number" },
+        "originDocumentation": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Proposta Enviada", "Em Auditoria", "Em Negociação", "Aprovada", "Recusada", "Concluída"] },
+        "counterOfferBrl": { "type": "number" },
+        "deskResponse": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sellerName", "assetType", "quantityLabel", "purityOrGrade", "askingPriceBrl", "originDocumentation", "status", "createdAt", "updatedAt"]
+    },
+    "ClientReport": {
+      "title": "ClientReport",
+      "description": "Exclusive detailed report for authenticated clients",
+      "type": "object",
+      "properties": {
+        "clientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Consignado", "Commodities", "Processual", "Financeiro"] },
+        "summary": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "recoveredOrAssetValueBrl": { "type": "number" },
+        "legalBasis": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "recommendation": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientUid", "title", "category", "summary", "recoveredOrAssetValueBrl", "legalBasis", "recommendation", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Consultation appointment created via automated WhatsApp scheduler",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "topic": { "type": "string", "enum": ["Empréstimo Consignado", "Advocacia Jurídica", "Venda de Commodities", "Outro"] },
+        "preferredDate": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "preferredPeriod": { "type": "string", "enum": ["Manhã", "Tarde", "Noite"] },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Agendado via WhatsApp", "Confirmado", "Concluído"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "clientName", "topic", "preferredDate", "preferredPeriod", "summary", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated by owner UID or admin"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Admin role grants"
+    },
+    "/office_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/OfficeSettings" },
+      "description": "Public office settings such as WhatsApp number and banner headline"
+    },
+    "/lawyers/{lawyerId}": {
+      "schema": { "$ref": "#/entities/LawyerMember" },
+      "description": "Partner lawyers registered for the firm banner and control panel"
+    },
+    "/legal_processes/{processId}": {
+      "schema": { "$ref": "#/entities/LegalProcess" },
+      "description": "Operating judicial processes displayed in the control panel"
+    },
+    "/case_inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/CaseInquiry" },
+      "description": "Private legal context submissions with indicated laws and actions"
+    },
+    "/commodity_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/CommodityOffer" },
+      "description": "Private commodity sale proposals (Ouro, Prata, Bronze, Bonde)"
+    },
+    "/client_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ClientReport" },
+      "description": "Exclusive detailed financial and legal reports for logged-in clients"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Consultation schedules forwarded to WhatsApp"
+    }
+  }
+}

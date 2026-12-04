@@ -1,0 +1,6 @@
+{
+  "name": "Samuel Mascarenha — Advocacia, Consignados e Commodities",
+  "description": "Plataforma jurídica do advogado Samuel Mascarenha especializada em revisão de empréstimos consignados, orientação legal por contexto, cadastro de advogados parceiros, processos em operação e mesa privada de compra de commodities (Ouro, Prata, Bronze e Bonde).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

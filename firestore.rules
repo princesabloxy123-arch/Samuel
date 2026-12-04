@@ -1,0 +1,368 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'princesabloxy123@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'clientType', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'cpfOrCnpj', 'clientType', 'role', 'cityState', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('cpfOrCnpj' in data) || (data.cpfOrCnpj is string && data.cpfOrCnpj.size() <= 30)) &&
+        (!('cityState' in data) || (data.cityState is string && data.cityState.size() <= 100)) &&
+        data.clientType in ['cliente', 'vendedor_commodities', 'advogado_parceiro'] &&
+        data.role in ['client', 'admin'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOfficeSettings(data) {
+      return data.keys().hasAll(['whatsappNumber', 'officeName', 'oabNumber', 'cityState', 'bannerHeadline', 'updatedAt']) &&
+        data.keys().hasOnly(['whatsappNumber', 'officeName', 'oabNumber', 'cityState', 'bannerHeadline', 'updatedAt']) &&
+        data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9]{8,20}$') &&
+        data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 120 &&
+        data.oabNumber is string && data.oabNumber.size() >= 2 && data.oabNumber.size() <= 40 &&
+        data.cityState is string && data.cityState.size() >= 2 && data.cityState.size() <= 100 &&
+        data.bannerHeadline is string && data.bannerHeadline.size() >= 5 && data.bannerHeadline.size() <= 200 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLawyerMember(data) {
+      return data.keys().hasAll(['name', 'oab', 'specialty', 'city', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'oab', 'specialty', 'city', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.oab is string && data.oab.size() >= 3 && data.oab.size() <= 40 &&
+        data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 120 &&
+        data.city is string && data.city.size() >= 2 && data.city.size() <= 100 &&
+        data.status in ['active', 'pending'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLegalProcess(data) {
+      return data.keys().hasAll(['processNumber', 'title', 'area', 'court', 'responsibleLawyer', 'clientName', 'status', 'estimatedValue', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['processNumber', 'title', 'area', 'court', 'responsibleLawyer', 'clientName', 'clientUid', 'status', 'estimatedValue', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.processNumber is string && data.processNumber.size() >= 3 && data.processNumber.size() <= 60 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.area in ['Consignados', 'Consumidor', 'Trabalhista', 'Civil', 'Previdenciário', 'Commodities'] &&
+        data.court is string && data.court.size() >= 2 && data.court.size() <= 120 &&
+        data.responsibleLawyer is string && data.responsibleLawyer.size() >= 2 && data.responsibleLawyer.size() <= 120 &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        (!('clientUid' in data) || (data.clientUid is string && data.clientUid.size() <= 128)) &&
+        data.status in ['Em Análise', 'Em Operação', 'Audiência Marcada', 'Sentença Favorável', 'Concluído'] &&
+        isValidNumber(data.estimatedValue, 0, 1000000000) &&
+        data.visibility in ['public_summary', 'private_client'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCaseInquiry(data) {
+      return data.keys().hasAll(['ownerId', 'clientName', 'area', 'situationContext', 'indicatedLaws', 'indicatedProcess', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'clientName', 'clientPhone', 'area', 'situationContext', 'indicatedLaws', 'indicatedProcess', 'status', 'lawyerNotes', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        (!('clientPhone' in data) || (data.clientPhone is string && data.clientPhone.size() <= 40)) &&
+        data.area in ['Consignados', 'Consumidor', 'Trabalhista', 'Civil', 'Previdenciário', 'Commodities', 'Outro'] &&
+        data.situationContext is string && data.situationContext.size() >= 10 && data.situationContext.size() <= 3000 &&
+        data.indicatedLaws is string && data.indicatedLaws.size() >= 1 && data.indicatedLaws.size() <= 1000 &&
+        data.indicatedProcess is string && data.indicatedProcess.size() >= 1 && data.indicatedProcess.size() <= 500 &&
+        data.status in ['Registrado', 'Em Análise', 'Respondido', 'Encerrado'] &&
+        (!('lawyerNotes' in data) || (data.lawyerNotes is string && data.lawyerNotes.size() <= 2000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommodityOffer(data) {
+      return data.keys().hasAll(['ownerId', 'sellerName', 'assetType', 'quantityLabel', 'purityOrGrade', 'askingPriceBrl', 'originDocumentation', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'sellerName', 'sellerPhone', 'assetType', 'quantityLabel', 'purityOrGrade', 'askingPriceBrl', 'originDocumentation', 'notes', 'status', 'counterOfferBrl', 'deskResponse', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.sellerName is string && data.sellerName.size() >= 2 && data.sellerName.size() <= 120 &&
+        (!('sellerPhone' in data) || (data.sellerPhone is string && data.sellerPhone.size() <= 40)) &&
+        data.assetType in ['Ouro', 'Prata', 'Bronze', 'Bonde'] &&
+        data.quantityLabel is string && data.quantityLabel.size() >= 1 && data.quantityLabel.size() <= 100 &&
+        data.purityOrGrade is string && data.purityOrGrade.size() >= 1 && data.purityOrGrade.size() <= 100 &&
+        isValidNumber(data.askingPriceBrl, 0, 1000000000) &&
+        data.originDocumentation is string && data.originDocumentation.size() >= 1 && data.originDocumentation.size() <= 500 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        data.status in ['Proposta Enviada', 'Em Auditoria', 'Em Negociação', 'Aprovada', 'Recusada', 'Concluída'] &&
+        (!('counterOfferBrl' in data) || isValidNumber(data.counterOfferBrl, 0, 1000000000)) &&
+        (!('deskResponse' in data) || (data.deskResponse is string && data.deskResponse.size() <= 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClientReport(data) {
+      return data.keys().hasAll(['clientUid', 'title', 'category', 'summary', 'recoveredOrAssetValueBrl', 'legalBasis', 'recommendation', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clientUid', 'title', 'category', 'summary', 'recoveredOrAssetValueBrl', 'legalBasis', 'recommendation', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.clientUid) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.category in ['Consignado', 'Commodities', 'Processual', 'Financeiro'] &&
+        data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 3000 &&
+        isValidNumber(data.recoveredOrAssetValueBrl, 0, 1000000000) &&
+        data.legalBasis is string && data.legalBasis.size() >= 1 && data.legalBasis.size() <= 500 &&
+        data.recommendation is string && data.recommendation.size() >= 1 && data.recommendation.size() <= 1000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['ownerId', 'clientName', 'topic', 'preferredDate', 'preferredPeriod', 'summary', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'clientName', 'topic', 'preferredDate', 'preferredPeriod', 'summary', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 120 &&
+        data.topic in ['Empréstimo Consignado', 'Advocacia Jurídica', 'Venda de Commodities', 'Outro'] &&
+        data.preferredDate is string && data.preferredDate.size() >= 2 && data.preferredDate.size() <= 40 &&
+        data.preferredPeriod in ['Manhã', 'Tarde', 'Noite'] &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 1000 &&
+        data.status in ['Agendado via WhatsApp', 'Confirmado', 'Concluído'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Users Collection (PII strictly isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'client' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerified() &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'cpfOrCnpj', 'clientType', 'cityState', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Admins Collection
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(userId) && isAdmin() &&
+        (request.method == 'delete' || (isValidAdminGrant(incoming()) && incoming().uid == userId));
+    }
+
+    // 3. Office Settings (public read of 'public' doc for WhatsApp contact & banner; admin write)
+    match /office_settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'public' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && isAdmin() &&
+        isValidOfficeSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isAdmin() &&
+        isValidOfficeSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['whatsappNumber', 'officeName', 'oabNumber', 'cityState', 'bannerHeadline', 'updatedAt']);
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 4. Partner Lawyers (Banner & Control Panel)
+    match /lawyers/{lawyerId} {
+      allow get: if isValidId(lawyerId) && (
+        existing().status == 'active' ||
+        (isVerified() && existing().createdBy == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status == 'active' ||
+        (isVerified() && resource.data.createdBy == request.auth.uid) ||
+        isAdmin();
+      allow create: if isValidId(lawyerId) && isVerified() &&
+        isValidLawyerMember(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || incoming().status == 'pending'
+        );
+      allow update: if isValidId(lawyerId) && isVerified() &&
+        isValidLawyerMember(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().createdBy == request.auth.uid &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'oab', 'specialty', 'city', 'updatedAt']))
+        );
+      allow delete: if isValidId(lawyerId) && isAdmin();
+    }
+
+    // 5. Operating Legal Processes
+    match /legal_processes/{processId} {
+      allow get: if isValidId(processId) && (
+        existing().visibility == 'public_summary' ||
+        (isVerified() && (existing().clientUid == request.auth.uid || existing().createdBy == request.auth.uid)) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public_summary' ||
+        (isVerified() && (resource.data.clientUid == request.auth.uid || resource.data.createdBy == request.auth.uid)) ||
+        isAdmin();
+      allow create: if isValidId(processId) && isAdmin() &&
+        isValidLegalProcess(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(processId) && isAdmin() &&
+        isValidLegalProcess(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['processNumber', 'title', 'area', 'court', 'responsibleLawyer', 'clientName', 'clientUid', 'status', 'estimatedValue', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(processId) && isAdmin();
+    }
+
+    // 6. Client Case Inquiries (Research / Situation Context)
+    match /case_inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(inquiryId) && isVerified() &&
+        isValidCaseInquiry(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Registrado' &&
+        !('lawyerNotes' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(inquiryId) && isVerified() &&
+        isValidCaseInquiry(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid &&
+            existing().status != 'Encerrado' &&
+            incoming().status == existing().status &&
+            (!('lawyerNotes' in incoming()) || incoming().lawyerNotes == existing().lawyerNotes) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['clientName', 'clientPhone', 'area', 'situationContext', 'indicatedLaws', 'indicatedProcess', 'updatedAt']))
+        );
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+
+    // 7. Private Commodity Offers (Ouro, Prata, Bronze, Bonde)
+    match /commodity_offers/{offerId} {
+      allow get: if isValidId(offerId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(offerId) && isVerified() &&
+        isValidCommodityOffer(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Proposta Enviada' &&
+        !('counterOfferBrl' in incoming()) &&
+        !('deskResponse' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(offerId) && isVerified() &&
+        isValidCommodityOffer(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid &&
+            existing().status in ['Proposta Enviada', 'Em Negociação'] &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['sellerPhone', 'quantityLabel', 'purityOrGrade', 'askingPriceBrl', 'originDocumentation', 'notes', 'updatedAt']))
+        );
+      allow delete: if isValidId(offerId) && isAdmin();
+    }
+
+    // 8. Exclusive Detailed Client Reports
+    match /client_reports/{reportId} {
+      allow get: if isValidId(reportId) && isVerified() && (existing().clientUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.clientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(reportId) && isAdmin() &&
+        isValidClientReport(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isAdmin() &&
+        isValidClientReport(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['clientUid', 'title', 'category', 'summary', 'recoveredOrAssetValueBrl', 'legalBasis', 'recommendation', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 9. Appointments (Automated WhatsApp Scheduler)
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(appointmentId) && isVerified() &&
+        isValidAppointment(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Agendado via WhatsApp' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(appointmentId) && isVerified() &&
+        isValidAppointment(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid &&
+            existing().status != 'Concluído' &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['preferredDate', 'preferredPeriod', 'summary', 'updatedAt']))
+        );
+      allow delete: if isValidId(appointmentId) && isAdmin();
+    }
+  }
+}
