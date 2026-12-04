@@ -1,12 +1,10 @@
 name: Publicar no Firebase Hosting (GitHub -> Firebase)
 
 on:
-  # Dispara automaticamente ao enviar código para main ou master
   push:
     branches:
       - main
       - master
-  # Permite clicar em "Run workflow" manualmente na aba Actions do GitHub
   workflow_dispatch:
 
 jobs:
@@ -29,10 +27,6 @@ jobs:
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
-          # Aceita qualquer um dos dois nomes de Secret cadastrados no GitHub:
-          # 1) FIREBASE_SERVICE_ACCOUNT_DAZZLING_DECORATOR_X01DL
-          # 2) FIREBASE_SERVICE_ACCOUNT
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DAZZLING_DECORATOR_X01DL || secrets.FIREBASE_SERVICE_ACCOUNT }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           channelId: live
-          # Se mudar de projeto no Firebase, edite o ID abaixo ou crie a Variable FIREBASE_PROJECT_ID no GitHub:
-          projectId: ${{ vars.FIREBASE_PROJECT_ID || 'dazzling-decorator-x01dl' }}
+          projectId: samuel-52840
