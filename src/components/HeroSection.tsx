@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import { User } from 'firebase/auth';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   MessageCircle,
@@ -12,11 +11,11 @@ import {
   Users,
   Calendar,
   ArrowDown,
-  Lock,
   FileSignature,
   Baby,
   Award,
   Globe,
+  UserPlus,
 } from 'lucide-react';
 import { DoctorMenuTab } from './TopAnnouncementMarquee';
 import { CityFlagsHonorStrip } from './CityFlagsHonorStrip';
@@ -29,6 +28,7 @@ import {
   LawyerMember,
   LegalProcess,
   OfficeSettings,
+  UserProfile,
 } from '../types/domain';
 import {
   INITIAL_OPERATING_PROCESSES,
@@ -38,7 +38,7 @@ import {
 
 interface HeroSectionProps {
   settings: OfficeSettings;
-  user: User | null;
+  activeProfile: UserProfile | null;
   processes: LegalProcess[];
   lawyers: LawyerMember[];
   commodityOffers: CommodityOffer[];
@@ -47,12 +47,12 @@ interface HeroSectionProps {
   onSelectMenuTab: (tab: DoctorMenuTab) => void;
   onNavigateSection: (sectionId: string) => void;
   onOpenScheduler: () => void;
-  onAuthClick: () => void;
+  onOpenNegotiationDock: () => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
   settings,
-  user,
+  activeProfile,
   processes,
   lawyers,
   commodityOffers,
@@ -61,7 +61,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onSelectMenuTab,
   onNavigateSection,
   onOpenScheduler,
-  onAuthClick,
+  onOpenNegotiationDock,
 }) => {
   const [bgPhotoError, setBgPhotoError] = useState(false);
   const [portraitError, setPortraitError] = useState(false);
@@ -408,45 +408,63 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
                   {activeMenuTab === 'commodities-privado' && (
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
                         <div>
                           <p className="text-xs font-semibold text-[#E5B869]">
-                            Área Privada para Clientes Logados
+                            Mesa Privada · Cadastro Direto e Negociação
                           </p>
                           <h2 className="text-2xl font-display font-bold text-white">
                             Compra de Commodities & Relatórios Exclusivos
                           </h2>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            user ? onNavigateSection('commodities-privado') : onAuthClick()
-                          }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#E5B869] text-[#0B0F17] rounded-lg hover:bg-[#D4A359] whitespace-nowrap"
-                        >
-                          {!user && <Lock className="w-3.5 h-3.5" />}
-                          <span>{user ? 'Abrir Mesa Privada' : 'Entrar para Negociar'}</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateSection('commodities-privado')}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#E5B869] text-[#0B0F17] rounded-lg hover:bg-[#D4A359] whitespace-nowrap"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            <span>
+                              {activeProfile ? 'Abrir Mesa Privada' : 'Fazer Cadastro e Negociar'}
+                            </span>
+                          </button>
+                          <a
+                            href={buildWhatsAppUrl(
+                              settings.whatsappNumber,
+                              `Olá Dr. Samuel Mascarenha! Quero abrir uma negociação de commodities (Ouro, Prata, Bronze ou Bonde).${
+                                activeProfile ? `\n• Cadastro: ${activeProfile.name}` : ''
+                              }`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#15803D] text-white rounded-lg hover:bg-[#166534] whitespace-nowrap"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp Direto</span>
+                          </a>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         {['Ouro (Au)', 'Prata (Ag)', 'Bronze', 'Bonde / Títulos'].map((metal) => (
-                          <div
+                          <button
                             key={metal}
-                            className="p-3.5 rounded-lg bg-white/5 border border-[#D4A359]/30"
+                            type="button"
+                            onClick={onOpenNegotiationDock}
+                            className="text-left p-3.5 rounded-lg bg-white/5 hover:bg-white/10 border border-[#D4A359]/30 transition-colors"
                           >
                             <p className="text-sm font-semibold text-white">{metal}</p>
                             <p className="text-xs text-slate-300 mt-1">
-                              Compra direta com lastro
+                              Abrir negociação direta
                             </p>
-                          </div>
+                          </button>
                         ))}
                       </div>
 
-                      {user ? (
+                      {activeProfile ? (
                         <div className="p-4 rounded-lg bg-white/5 border border-white/10 text-xs space-y-1.5">
                           <p className="font-semibold text-[#E5B869]">
-                            Seu Resumo Privado Atual
+                            Cadastro Ativo: {activeProfile.name}
                           </p>
                           <p className="text-slate-200">
                             Propostas de Commodities enviadas:{' '}
@@ -457,8 +475,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         </div>
                       ) : (
                         <div className="p-4 rounded-lg bg-white/5 border border-white/10 text-xs text-slate-200 leading-relaxed">
-                          Esta aba é privada. Faça login para enviar lotes de Ouro, Prata, Bronze
-                          ou Bonde para venda e visualizar relatórios detalhados exclusivos.
+                          Faça seu cadastro rápido abaixo (sem necessidade de conta Google) para
+                          negociar lotes de Ouro, Prata, Bronze ou Bonde e falar diretamente no
+                          WhatsApp do Dr. Samuel Mascarenha (+55 96 9100-6945).
                         </div>
                       )}
                     </div>
@@ -593,7 +612,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
                   {activeMenuTab === 'orientacao-legal' && (
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
                         <div>
                           <p className="text-xs font-semibold text-[#E5B869]">
                             Pesquisa & Indicação de Lei
@@ -602,13 +621,36 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                             Explique sua situação aqui ao lado
                           </h2>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onNavigateSection('orientacao-legal')}
-                          className="px-3.5 py-2 text-xs font-semibold bg-[#E5B869] text-[#0B0F17] rounded-lg hover:bg-[#D4A359] whitespace-nowrap"
-                        >
-                          Salvar na Conta
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onNavigateSection('orientacao-legal')}
+                            className="px-3.5 py-2 text-xs font-semibold bg-[#E5B869] text-[#0B0F17] rounded-lg hover:bg-[#D4A359] whitespace-nowrap"
+                          >
+                            Registrar Pedido Completo
+                          </button>
+                          <a
+                            href={buildWhatsAppUrl(
+                              settings.whatsappNumber,
+                              quickRecommendation
+                                ? `Olá Dr. Samuel Mascarenha! Consultei minha situação na plataforma:\n• Área: ${quickRecommendation.area}\n• Situação: ${quickContext.slice(
+                                    0,
+                                    350
+                                  )}\n• Lei indicada: ${
+                                    quickRecommendation.indicatedLaws
+                                  }\n• Processo: ${quickRecommendation.indicatedProcess}`
+                                : `Olá Dr. Samuel Mascarenha! Quero explicar minha situação jurídica: ${
+                                    quickContext.trim() || 'Preciso de orientação jurídica.'
+                                  }`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#15803D] text-white rounded-lg hover:bg-[#166534] whitespace-nowrap"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Enviar p/ WhatsApp</span>
+                          </a>
+                        </div>
                       </div>
 
                       <textarea
@@ -634,8 +676,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         </div>
                       ) : (
                         <p className="text-xs text-slate-300">
-                          Ao digitar acima, indicamos na hora a lei aplicável e qual processo
-                          buscar.
+                          Ao digitar acima, indicamos na hora a lei aplicável e você já pode enviar
+                          direto para o WhatsApp do Dr. Samuel (+55 96 9100-6945).
                         </p>
                       )}
                     </div>

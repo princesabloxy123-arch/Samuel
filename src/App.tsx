@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
@@ -17,7 +17,6 @@ import {
   db,
   handleFirestoreError,
   OperationType,
-  signInWithGoogle,
 } from './lib/firebase';
 import {
   Appointment,
@@ -28,6 +27,7 @@ import {
   LawyerMember,
   LegalArea,
   LegalProcess,
+  normalizeDoctorWhatsApp,
   OfficeSettings,
   UserProfile,
 } from './types/domain';
@@ -46,6 +46,46 @@ import { FloatingAnnouncementsLeft } from './components/FloatingAnnouncementsLef
 import { WhatsAppScheduler } from './components/WhatsAppScheduler';
 import { Footer } from './components/Footer';
 
+const STORAGE_KEYS = {
+  PROFILE: 'sm_registered_profile_v1',
+  OFFERS: 'sm_local_offers_v1',
+  INQUIRIES: 'sm_local_inquiries_v1',
+  APPOINTMENTS: 'sm_local_appointments_v1',
+  LAWYERS: 'sm_local_lawyers_v1',
+} as const;
+
+function readStorageJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorageJson<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function mergeById<T extends { id: string }>(primary: T[], secondary: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of [...primary, ...secondary]) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
 export function PlatformContent() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -56,6 +96,22 @@ export function PlatformContent() {
   const [publicProcesses, setPublicProcesses] = useState<LegalProcess[]>([]);
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [registeredProfile, setRegisteredProfile] = useState<UserProfile | null>(() =>
+    readStorageJson<UserProfile | null>(STORAGE_KEYS.PROFILE, null)
+  );
+  const [localOffers, setLocalOffers] = useState<CommodityOffer[]>(() =>
+    readStorageJson<CommodityOffer[]>(STORAGE_KEYS.OFFERS, [])
+  );
+  const [localInquiries, setLocalInquiries] = useState<CaseInquiry[]>(() =>
+    readStorageJson<CaseInquiry[]>(STORAGE_KEYS.INQUIRIES, [])
+  );
+  const [localAppointments, setLocalAppointments] = useState<Appointment[]>(() =>
+    readStorageJson<Appointment[]>(STORAGE_KEYS.APPOINTMENTS, [])
+  );
+  const [localLawyers, setLocalLawyers] = useState<LawyerMember[]>(() =>
+    readStorageJson<LawyerMember[]>(STORAGE_KEYS.LAWYERS, [])
+  );
+
   const [inquiries, setInquiries] = useState<CaseInquiry[]>([]);
   const [commodityOffers, setCommodityOffers] = useState<CommodityOffer[]>([]);
   const [reports, setReports] = useState<ClientReport[]>([]);
@@ -82,17 +138,76 @@ export function PlatformContent() {
     }
   }, []);
 
-  const handleAuthAction = useCallback(async () => {
-    if (user) {
-      navigateToSection(isAdmin ? 'painel-controle' : 'commodities-privado');
-      return;
+  const handleSaveLocalRegistration = useCallback((profile: UserProfile) => {
+    setRegisteredProfile(profile);
+    writeStorageJson(STORAGE_KEYS.PROFILE, profile);
+  }, []);
+
+  const handleClearLocalRegistration = useCallback(() => {
+    setRegisteredProfile(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(STORAGE_KEYS.PROFILE);
+      } catch {
+        // Ignore storage error
+      }
     }
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      console.error('Login cancelado ou falhou:', err);
-    }
-  }, [user, isAdmin, navigateToSection]);
+  }, []);
+
+  const handleAddLocalOffer = useCallback((offer: CommodityOffer) => {
+    setLocalOffers((prev) => {
+      const next = [offer, ...prev.filter((o) => o.id !== offer.id)].slice(0, 30);
+      writeStorageJson(STORAGE_KEYS.OFFERS, next);
+      return next;
+    });
+  }, []);
+
+  const handleAddLocalInquiry = useCallback((inq: CaseInquiry) => {
+    setLocalInquiries((prev) => {
+      const next = [inq, ...prev.filter((i) => i.id !== inq.id)].slice(0, 30);
+      writeStorageJson(STORAGE_KEYS.INQUIRIES, next);
+      return next;
+    });
+  }, []);
+
+  const handleAddLocalAppointment = useCallback((apt: Appointment) => {
+    setLocalAppointments((prev) => {
+      const next = [apt, ...prev.filter((a) => a.id !== apt.id)].slice(0, 20);
+      writeStorageJson(STORAGE_KEYS.APPOINTMENTS, next);
+      return next;
+    });
+  }, []);
+
+  const handleAddLocalLawyer = useCallback((lawyer: LawyerMember) => {
+    setLocalLawyers((prev) => {
+      const next = [lawyer, ...prev.filter((l) => l.id !== lawyer.id)].slice(0, 20);
+      writeStorageJson(STORAGE_KEYS.LAWYERS, next);
+      return next;
+    });
+  }, []);
+
+  const activeProfile = registeredProfile || userProfile;
+
+  const mergedOffers = useMemo(
+    () => mergeById(localOffers, commodityOffers),
+    [localOffers, commodityOffers]
+  );
+  const mergedInquiries = useMemo(
+    () => mergeById(localInquiries, inquiries),
+    [localInquiries, inquiries]
+  );
+  const mergedAppointments = useMemo(
+    () => mergeById(localAppointments, appointments),
+    [localAppointments, appointments]
+  );
+  const mergedLawyers = useMemo(
+    () => mergeById(lawyers, localLawyers),
+    [lawyers, localLawyers]
+  );
+
+  const handleNavigateCadastroOrPanel = useCallback(() => {
+    navigateToSection(isAdmin ? 'painel-controle' : 'commodities-privado');
+  }, [isAdmin, navigateToSection]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
@@ -109,7 +224,11 @@ export function PlatformContent() {
       try {
         const settingsSnap = await getDoc(doc(db, 'office_settings', 'public'));
         if (active && settingsSnap.exists()) {
-          setSettings(settingsSnap.data() as OfficeSettings);
+          const loaded = settingsSnap.data() as OfficeSettings;
+          setSettings({
+            ...loaded,
+            whatsappNumber: normalizeDoctorWhatsApp(loaded.whatsappNumber),
+          });
         }
       } catch {
         // Default settings remain active if document has not yet been created
@@ -374,8 +493,8 @@ export function PlatformContent() {
         }}
       />
       <TopBar
-        user={user}
-        onAuthClick={handleAuthAction}
+        activeProfile={activeProfile}
+        onNavigateCadastro={handleNavigateCadastroOrPanel}
         onNavigateSection={navigateToSection}
         onOpenMesaNegocios={() => {
           setActiveMenuTab('commodities-privado');
@@ -387,16 +506,16 @@ export function PlatformContent() {
       <main className="flex-1">
         <HeroSection
           settings={settings}
-          user={user}
+          activeProfile={activeProfile}
           processes={publicProcesses}
-          lawyers={lawyers}
-          commodityOffers={commodityOffers}
+          lawyers={mergedLawyers}
+          commodityOffers={mergedOffers}
           reports={reports}
           activeMenuTab={activeMenuTab}
           onSelectMenuTab={setActiveMenuTab}
           onNavigateSection={navigateToSection}
           onOpenScheduler={() => setSchedulerOpen(true)}
-          onAuthClick={handleAuthAction}
+          onOpenNegotiationDock={() => setOpenNegotiationSignal((n) => n + 1)}
         />
 
         <BetweenTabsMarquee
@@ -410,7 +529,7 @@ export function PlatformContent() {
           user={user}
           isAdmin={isAdmin}
           processes={publicProcesses}
-          lawyers={lawyers}
+          lawyers={mergedLawyers}
           adminInquiries={adminInquiries}
           adminOffers={adminOffers}
           settings={settings}
@@ -419,23 +538,26 @@ export function PlatformContent() {
 
         <PrivatePortalSection
           user={user}
-          authReady={authReady}
           userProfile={userProfile}
-          inquiries={inquiries}
-          commodityOffers={commodityOffers}
+          activeProfile={activeProfile}
+          inquiries={mergedInquiries}
+          commodityOffers={mergedOffers}
           reports={reports}
           clientProcesses={clientProcesses}
-          appointments={appointments}
+          appointments={mergedAppointments}
           settings={settings}
-          onLoginClick={handleAuthAction}
+          onSaveLocalRegistration={handleSaveLocalRegistration}
+          onClearLocalRegistration={handleClearLocalRegistration}
+          onAddLocalOffer={handleAddLocalOffer}
           onDataUpdated={triggerRefresh}
         />
 
         <PartnerBannerSection
           user={user}
           isAdmin={isAdmin}
-          lawyers={lawyers}
-          onRequestLogin={handleAuthAction}
+          lawyers={mergedLawyers}
+          settings={settings}
+          onAddLocalLawyer={handleAddLocalLawyer}
           onLawyerRegistered={triggerRefresh}
         />
 
@@ -443,9 +565,10 @@ export function PlatformContent() {
 
         <LegalGuidanceTool
           user={user}
+          activeProfile={activeProfile}
           selectedAreaExternal={selectedAreaForGuidance}
           settings={settings}
-          onRequestLogin={handleAuthAction}
+          onAddLocalInquiry={handleAddLocalInquiry}
           onInquirySaved={triggerRefresh}
         />
 
@@ -460,10 +583,12 @@ export function PlatformContent() {
       <Footer settings={settings} />
 
       <FloatingAnnouncementsLeft
+        settings={settings}
         onSelectTopic={(target) => {
           setActiveMenuTab(target);
           navigateToSection('inicio');
         }}
+        onOpenNegotiation={() => setOpenNegotiationSignal((n) => n + 1)}
       />
 
       <WhatsAppScheduler
@@ -472,12 +597,15 @@ export function PlatformContent() {
         openNegotiationSignal={openNegotiationSignal}
         user={user}
         userProfile={userProfile}
+        activeProfile={activeProfile}
         settings={settings}
+        onSaveLocalRegistration={handleSaveLocalRegistration}
+        onAddLocalOffer={handleAddLocalOffer}
+        onAddLocalAppointment={handleAddLocalAppointment}
         onAppointmentSaved={triggerRefresh}
         onOfferSaved={triggerRefresh}
         onProfileSaved={triggerRefresh}
         onOpenTraderRegistration={() => navigateToSection('commodities-privado')}
-        onAuthClick={handleAuthAction}
       />
     </div>
   );

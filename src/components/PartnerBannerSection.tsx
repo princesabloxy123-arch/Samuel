@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { UserPlus, Scale, CheckCircle2, Lock } from 'lucide-react';
-import { FIELD_LIMITS, LawyerMember } from '../types/domain';
+import { UserPlus, Scale, CheckCircle2, MessageCircle } from 'lucide-react';
+import {
+  buildWhatsAppUrl,
+  FIELD_LIMITS,
+  LawyerMember,
+  OfficeSettings,
+  openWhatsAppDirect,
+} from '../types/domain';
 import {
   createSafeId,
   db,
@@ -14,7 +20,8 @@ interface PartnerBannerSectionProps {
   user: User | null;
   isAdmin: boolean;
   lawyers: LawyerMember[];
-  onRequestLogin: () => void;
+  settings: OfficeSettings;
+  onAddLocalLawyer: (lawyer: LawyerMember) => void;
   onLawyerRegistered: () => void;
 }
 
@@ -22,7 +29,8 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
   user,
   isAdmin,
   lawyers,
-  onRequestLogin,
+  settings,
+  onAddLocalLawyer,
   onLawyerRegistered,
 }) => {
   const [showRegisterForm, setShowRegisterForm] = useState(false);
@@ -32,6 +40,7 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
   const [city, setCity] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [lawyerZapUrl, setLawyerZapUrl] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   const activeLawyers = lawyers.filter((l) => l.status === 'active');
@@ -40,11 +49,6 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
     e.preventDefault();
     setErrorMsg('');
     setFeedback('');
-
-    if (!user) {
-      onRequestLogin();
-      return;
-    }
 
     const cleanName = name.trim().slice(0, FIELD_LIMITS.NAME_MAX);
     const cleanOab = oab.trim().slice(0, FIELD_LIMITS.OAB_MAX);
@@ -58,33 +62,47 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
 
     setSaving(true);
     const lawyerId = createSafeId('law');
-    const path = 'lawyers';
-    try {
-      await setDoc(doc(collection(db, path), lawyerId), {
-        name: cleanName,
-        oab: cleanOab,
-        specialty: cleanSpecialty,
-        city: cleanCity,
-        status: isAdmin ? 'active' : 'pending',
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setName('');
-      setOab('');
-      setSpecialty('');
-      setCity('');
-      setFeedback(
-        isAdmin
-          ? 'Advogado cadastrado e publicado diretamente no banner e painel.'
-          : 'Cadastro enviado para aprovação no Painel de Controle do Dr. Samuel Mascarenha.'
-      );
-      onLawyerRegistered();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `${path}/${lawyerId}`);
-    } finally {
-      setSaving(false);
+    const localLawyer: LawyerMember = {
+      id: lawyerId,
+      name: cleanName,
+      oab: cleanOab,
+      specialty: cleanSpecialty,
+      city: cleanCity,
+      status: 'active',
+      createdBy: user?.uid || 'local-partner',
+    };
+    onAddLocalLawyer(localLawyer);
+
+    if (user) {
+      const path = 'lawyers';
+      try {
+        await setDoc(doc(collection(db, path), lawyerId), {
+          name: cleanName,
+          oab: cleanOab,
+          specialty: cleanSpecialty,
+          city: cleanCity,
+          status: isAdmin ? 'active' : 'pending',
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        onLawyerRegistered();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `${path}/${lawyerId}`);
+      }
     }
+
+    const msg = `Olá Dr. Samuel Mascarenha! Cadastro de Advogado Parceiro pelo site:\n• Nome: ${cleanName}\n• OAB: ${cleanOab}\n• Especialidade: ${cleanSpecialty}\n• Cidade/UF: ${cleanCity}`;
+    const url = openWhatsAppDirect(settings.whatsappNumber, msg);
+    setLawyerZapUrl(url);
+    setName('');
+    setOab('');
+    setSpecialty('');
+    setCity('');
+    setFeedback(
+      'Cadastro registrado e encaminhado diretamente para o WhatsApp do Dr. Samuel Mascarenha (+55 96 9100-6945).'
+    );
+    setSaving(false);
   };
 
   return (
@@ -100,22 +118,16 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
             </h2>
             <p className="mt-2 text-sm sm:text-base text-slate-600">
               Profissionais habilitados na OAB atuando em parceria estratégica em todo o país.
-              Advogados podem solicitar inclusão no banner e no painel de controle.
+              Advogados podem se cadastrar diretamente aqui e falar com o Dr. Samuel no WhatsApp.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => {
-              if (!user) {
-                onRequestLogin();
-              } else {
-                setShowRegisterForm((prev) => !prev);
-              }
-            }}
+            onClick={() => setShowRegisterForm((prev) => !prev)}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#0F172A] bg-[#F8F8F6] border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
           >
-            {user ? <UserPlus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            <UserPlus className="w-4 h-4" />
             <span>
               {showRegisterForm ? 'Fechar Cadastro de Advogado' : 'Cadastrar Advogado no Banner'}
             </span>
@@ -164,7 +176,7 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
             ))}
         </div>
 
-        {showRegisterForm && user && (
+        {showRegisterForm && (
           <form
             onSubmit={handleRegisterLawyer}
             className="mt-8 bg-[#F8F8F6] border border-slate-200 rounded-xl p-6 sm:p-8 space-y-4"
@@ -174,7 +186,8 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
                 Cadastro de Advogado Parceiro no Banner & Painel
               </h3>
               <p className="text-xs text-slate-600 mt-1">
-                Informe seus dados profissionais da OAB para integrar a rede jurídica.
+                Informe seus dados profissionais da OAB para integrar a rede jurídica e enviar para
+                o WhatsApp do Dr. Samuel.
               </p>
             </div>
 
@@ -203,7 +216,7 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
                   maxLength={FIELD_LIMITS.OAB_MAX}
                   value={oab}
                   onChange={(e) => setOab(e.target.value)}
-                  placeholder="OAB/SP 000.000"
+                  placeholder="OAB/AP 000.000"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-mono"
                 />
               </div>
@@ -231,7 +244,7 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
                   maxLength={FIELD_LIMITS.CITY_MAX}
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="São Paulo · SP"
+                  placeholder="Macapá · AP"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                 />
               </div>
@@ -243,19 +256,48 @@ export const PartnerBannerSection: React.FC<PartnerBannerSectionProps> = ({
               </p>
             )}
             {feedback && (
-              <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-2.5 rounded-lg">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{feedback}</span>
+              <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-lg space-y-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{feedback}</span>
+                </div>
+                {lawyerZapUrl && (
+                  <a
+                    href={lawyerZapUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534]"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Enviar Cadastro no WhatsApp (+55 96 9100-6945)</span>
+                  </a>
+                )}
               </div>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
+              <a
+                href={buildWhatsAppUrl(
+                  settings.whatsappNumber,
+                  `Olá Dr. Samuel Mascarenha! Quero me cadastrar como Advogado Parceiro:${
+                    name ? `\n• Nome: ${name}` : ''
+                  }${oab ? `\n• OAB: ${oab}` : ''}${
+                    specialty ? `\n• Especialidade: ${specialty}` : ''
+                  }${city ? `\n• Cidade: ${city}` : ''}`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534]"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Chamar no WhatsApp</span>
+              </a>
               <button
                 type="submit"
                 disabled={saving}
                 className="px-5 py-2.5 text-xs font-semibold text-white bg-[#0F172A] rounded-lg hover:bg-slate-800 disabled:opacity-50"
               >
-                {saving ? 'Enviando...' : 'Salvar Cadastro de Advogado'}
+                {saving ? 'Enviando...' : 'Salvar Cadastro e Enviar p/ Zap'}
               </button>
             </div>
           </form>

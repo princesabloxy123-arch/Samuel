@@ -243,7 +243,7 @@ export const ControlPanelSection: React.FC<ControlPanelSectionProps> = ({
     if (!isAdmin) return;
     const cleanZap = whatsappInput.replace(/\D/g, '').slice(0, 20);
     if (!FIELD_LIMITS.WHATSAPP_REGEX.test(cleanZap)) {
-      setAdminFeedback('Informe o WhatsApp apenas com dígitos (ex.: 5511999999999).');
+      setAdminFeedback('Informe o WhatsApp apenas com dígitos (ex.: 559691006945).');
       return;
     }
     setSavingSettings(true);
@@ -896,7 +896,7 @@ export const ControlPanelSection: React.FC<ControlPanelSectionProps> = ({
                         required
                         value={whatsappInput}
                         onChange={(e) => setWhatsappInput(e.target.value)}
-                        placeholder="5511999999999"
+                        placeholder="559691006945"
                         className="w-full px-3 py-2 font-mono bg-[#F8F8F6] border border-slate-300 rounded-lg"
                       />
                     </div>

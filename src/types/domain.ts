@@ -184,8 +184,11 @@ export const FIELD_LIMITS = {
   ID_REGEX: /^[a-zA-Z0-9_-]{1,128}$/,
 } as const;
 
+export const OFFICIAL_DOCTOR_WHATSAPP = '559691006945';
+export const OFFICIAL_DOCTOR_WHATSAPP_DISPLAY = '+55 (96) 9100-6945';
+
 export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = {
-  whatsappNumber: '5511999999999',
+  whatsappNumber: OFFICIAL_DOCTOR_WHATSAPP,
   officeName: 'Samuel Mascarenha Advocacia & Commodities',
   oabNumber: 'OAB/BR — Advocacia Especializada',
   cityState: 'Atendimento Nacional · Brasil',
@@ -199,7 +202,31 @@ export function formatCurrencyBrl(value: number): string {
   }).format(Number.isFinite(value) ? value : 0);
 }
 
+export function normalizeDoctorWhatsApp(phoneDigits?: string): string {
+  const digits = (phoneDigits || '').replace(/\D/g, '');
+  if (!digits || digits === '5511999999999') {
+    return OFFICIAL_DOCTOR_WHATSAPP;
+  }
+  return digits;
+}
+
 export function buildWhatsAppUrl(phoneDigits: string, message: string): string {
-  const sanitized = phoneDigits.replace(/\D/g, '') || DEFAULT_OFFICE_SETTINGS.whatsappNumber;
+  const sanitized = normalizeDoctorWhatsApp(phoneDigits);
   return `https://wa.me/${sanitized}?text=${encodeURIComponent(message)}`;
 }
+
+export function openWhatsAppDirect(phoneDigits: string, message: string): string {
+  const url = buildWhatsAppUrl(phoneDigits, message);
+  if (typeof document !== 'undefined') {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+  return url;
+}
+

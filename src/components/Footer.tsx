@@ -46,7 +46,7 @@ export const Footer: React.FC<FooterProps> = ({ settings }) => {
               className="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-semibold"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>Falar no WhatsApp</span>
+              <span>WhatsApp · +55 (96) 9100-6945</span>
             </a>
           </div>
         </div>

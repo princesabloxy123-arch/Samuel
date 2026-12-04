@@ -21,14 +21,17 @@ import {
   Globe,
 } from 'lucide-react';
 import {
+  Appointment,
   AppointmentPeriod,
   AppointmentTopic,
   buildWhatsAppUrl,
   ClientType,
   CommodityAssetType,
+  CommodityOffer,
   FIELD_LIMITS,
   formatCurrencyBrl,
   OfficeSettings,
+  openWhatsAppDirect,
   UserProfile,
 } from '../types/domain';
 import {
@@ -44,12 +47,15 @@ interface WhatsAppSchedulerProps {
   openNegotiationSignal?: number;
   user: User | null;
   userProfile: UserProfile | null;
+  activeProfile: UserProfile | null;
   settings: OfficeSettings;
+  onSaveLocalRegistration: (profile: UserProfile) => void;
+  onAddLocalOffer: (offer: CommodityOffer) => void;
+  onAddLocalAppointment: (appointment: Appointment) => void;
   onAppointmentSaved: () => void;
   onOfferSaved: () => void;
   onProfileSaved: () => void;
   onOpenTraderRegistration: () => void;
-  onAuthClick: () => void;
 }
 
 const TOPICS: AppointmentTopic[] = [
@@ -119,12 +125,15 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
   openNegotiationSignal = 0,
   user,
   userProfile,
+  activeProfile,
   settings,
+  onSaveLocalRegistration,
+  onAddLocalOffer,
+  onAddLocalAppointment,
   onAppointmentSaved,
   onOfferSaved,
   onProfileSaved,
   onOpenTraderRegistration,
-  onAuthClick,
 }) => {
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('negociacao');
   const [dockExpanded, setDockExpanded] = useState<boolean>(() =>
@@ -133,7 +142,7 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
 
   // Agendamento state
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [clientName, setClientName] = useState(user?.displayName || '');
+  const [clientName, setClientName] = useState(activeProfile?.name || user?.displayName || '');
   const [topic, setTopic] = useState<AppointmentTopic>('Empréstimo Consignado');
   const [preferredDate, setPreferredDate] = useState('');
   const [preferredPeriod, setPreferredPeriod] = useState<AppointmentPeriod>('Tarde');
@@ -143,8 +152,8 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
 
   // Abertura de negociação de contrato state
   const [negAsset, setNegAsset] = useState<CommodityAssetType>('Ouro');
-  const [negSeller, setNegSeller] = useState(user?.displayName || '');
-  const [negPhone, setNegPhone] = useState('');
+  const [negSeller, setNegSeller] = useState(activeProfile?.name || user?.displayName || '');
+  const [negPhone, setNegPhone] = useState(activeProfile?.phone || '');
   const [negQty, setNegQty] = useState('');
   const [negGrade, setNegGrade] = useState('');
   const [negPrice, setNegPrice] = useState('');
@@ -178,19 +187,21 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
   }, [openNegotiationSignal, onToggle]);
 
   useEffect(() => {
-    if (userProfile) {
-      setTraderName((prev) => prev || userProfile.name || '');
-      setTraderPhone((prev) => prev || userProfile.phone || '');
-      setTraderDoc((prev) => prev || userProfile.cpfOrCnpj || '');
-      setTraderCity((prev) => prev || userProfile.cityState || '');
-      setTraderType(userProfile.clientType || 'vendedor_commodities');
-      setNegSeller((prev) => prev || userProfile.name || '');
-      setNegPhone((prev) => prev || userProfile.phone || '');
+    const profileSource = activeProfile || userProfile;
+    if (profileSource) {
+      setClientName((prev) => prev || profileSource.name || '');
+      setTraderName((prev) => prev || profileSource.name || '');
+      setTraderPhone((prev) => prev || profileSource.phone || '');
+      setTraderDoc((prev) => prev || profileSource.cpfOrCnpj || '');
+      setTraderCity((prev) => prev || profileSource.cityState || '');
+      setTraderType(profileSource.clientType || 'vendedor_commodities');
+      setNegSeller((prev) => prev || profileSource.name || '');
+      setNegPhone((prev) => prev || profileSource.phone || '');
     } else if (user) {
       setTraderName((prev) => prev || user.displayName || '');
       setNegSeller((prev) => prev || user.displayName || '');
     }
-  }, [userProfile, user]);
+  }, [activeProfile, userProfile, user]);
 
   const panelVisible = dockExpanded || isOpen;
 
@@ -211,16 +222,30 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
 
   const handleFinishScheduling = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = (clientName.trim() || user?.displayName || 'Cliente').slice(
-      0,
-      FIELD_LIMITS.NAME_MAX
-    );
+    const cleanName = (
+      clientName.trim() ||
+      activeProfile?.name ||
+      user?.displayName ||
+      'Cliente'
+    ).slice(0, FIELD_LIMITS.NAME_MAX);
     const cleanDate = (preferredDate.trim() || 'Próximo dia útil').slice(0, 40);
     const cleanSummary = (summary.trim() || 'Solicitação de consulta jurídica').slice(0, 1000);
 
     setSubmitting(true);
+    const aptId = createSafeId('apt');
+    const localApt: Appointment = {
+      id: aptId,
+      ownerId: user?.uid || activeProfile?.uid || 'local-client',
+      clientName: cleanName,
+      topic,
+      preferredDate: cleanDate,
+      preferredPeriod,
+      summary: cleanSummary,
+      status: 'Agendado via WhatsApp',
+    };
+    onAddLocalAppointment(localApt);
+
     if (user) {
-      const aptId = createSafeId('apt');
       const path = 'appointments';
       try {
         await setDoc(doc(collection(db, path), aptId), {
@@ -240,8 +265,8 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
       }
     }
 
-    const msg = `Olá Dr. Samuel Mascarenha! Agendamento automático pela plataforma:\n• Nome: ${cleanName}\n• Assunto: ${topic}\n• Data preferida: ${cleanDate} (${preferredPeriod})\n• Resumo: ${cleanSummary}`;
-    const url = buildWhatsAppUrl(settings.whatsappNumber, msg);
+    const msg = `Olá Dr. Samuel Mascarenha! Agendamento pela plataforma:\n• Nome: ${cleanName}\n• Assunto: ${topic}\n• Data preferida: ${cleanDate} (${preferredPeriod})\n• Resumo do pedido: ${cleanSummary}`;
+    const url = openWhatsAppDirect(settings.whatsappNumber, msg);
     setCompletedUrl(url);
     setStep(4);
     setSubmitting(false);
@@ -251,9 +276,16 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
     e.preventDefault();
     setNegDone(false);
 
-    const cleanSeller = (negSeller.trim() || traderName.trim() || user?.displayName || 'Negociante').slice(
+    const cleanSeller = (
+      negSeller.trim() ||
+      traderName.trim() ||
+      activeProfile?.name ||
+      user?.displayName ||
+      'Negociante'
+    ).slice(0, FIELD_LIMITS.NAME_MAX);
+    const cleanPhone = (negPhone.trim() || traderPhone.trim() || activeProfile?.phone || '').slice(
       0,
-      FIELD_LIMITS.NAME_MAX
+      FIELD_LIMITS.PHONE_MAX
     );
     const cleanQty = (negQty.trim() || 'A definir').slice(0, FIELD_LIMITS.QUANTITY_MAX);
     const cleanGrade = (negGrade.trim() || 'Padrão comercial').slice(0, FIELD_LIMITS.GRADE_MAX);
@@ -263,17 +295,30 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
     );
     const price = Math.max(0, Number(negPrice) || 0);
 
+    setNegSaving(true);
+    const offerId = createSafeId('cmd');
+    const localOffer: CommodityOffer = {
+      id: offerId,
+      ownerId: user?.uid || activeProfile?.uid || 'local-trader',
+      sellerName: cleanSeller,
+      ...(cleanPhone ? { sellerPhone: cleanPhone } : {}),
+      assetType: negAsset,
+      quantityLabel: cleanQty,
+      purityOrGrade: cleanGrade,
+      askingPriceBrl: price,
+      originDocumentation: cleanOrigin,
+      notes: 'Abertura iniciada pelo flutuante de negociação de contrato.',
+      status: 'Proposta Enviada',
+    };
+    onAddLocalOffer(localOffer);
+
     if (user) {
-      setNegSaving(true);
-      const offerId = createSafeId('cmd');
       const path = 'commodity_offers';
       try {
         await setDoc(doc(collection(db, path), offerId), {
           ownerId: user.uid,
           sellerName: cleanSeller,
-          ...(negPhone.trim()
-            ? { sellerPhone: negPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX) }
-            : {}),
+          ...(cleanPhone ? { sellerPhone: cleanPhone } : {}),
           assetType: negAsset,
           quantityLabel: cleanQty,
           purityOrGrade: cleanGrade,
@@ -287,11 +332,17 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
         onOfferSaved();
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `${path}/${offerId}`);
-      } finally {
-        setNegSaving(false);
       }
     }
 
+    const zapText = `Olá Dr. Samuel Mascarenha! Quero abrir negociação de contrato:\n• Ativo: ${negAsset}\n• Negociante: ${cleanSeller}${
+      cleanPhone ? `\n• Telefone: ${cleanPhone}` : ''
+    }\n• Quantidade: ${cleanQty}\n• Pureza/Série: ${cleanGrade}\n• Valor pretendido: ${
+      price > 0 ? formatCurrencyBrl(price) : 'A combinar'
+    }\n• Lastro / Documentação: ${cleanOrigin}`;
+    openWhatsAppDirect(settings.whatsappNumber, zapText);
+
+    setNegSaving(false);
     setNegDone(true);
   };
 
@@ -299,13 +350,28 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
     e.preventDefault();
     setTraderDone(false);
 
-    const cleanName = (traderName.trim() || user?.displayName || 'Negociante').slice(
+    const cleanName = (traderName.trim() || activeProfile?.name || 'Negociante').slice(
       0,
       FIELD_LIMITS.NAME_MAX
     );
+    const cleanPhone = traderPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX);
+    const cleanDoc = traderDoc.trim().slice(0, FIELD_LIMITS.CPF_CNPJ_MAX);
+    const cleanCity = traderCity.trim().slice(0, FIELD_LIMITS.CITY_MAX);
+
+    setTraderSaving(true);
+    const profilePayload: UserProfile = {
+      uid: user?.uid || activeProfile?.uid || createSafeId('cad'),
+      name: cleanName,
+      email: user?.email || activeProfile?.email || '',
+      phone: cleanPhone,
+      cpfOrCnpj: cleanDoc,
+      clientType: traderType,
+      role: activeProfile?.role || 'client',
+      cityState: cleanCity,
+    };
+    onSaveLocalRegistration(profilePayload);
 
     if (user) {
-      setTraderSaving(true);
       const path = 'users';
       try {
         const ref = doc(db, path, user.uid);
@@ -314,11 +380,11 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
             uid: user.uid,
             name: cleanName,
             email: (user.email || '').slice(0, FIELD_LIMITS.EMAIL_MAX),
-            phone: traderPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX),
-            cpfOrCnpj: traderDoc.trim().slice(0, FIELD_LIMITS.CPF_CNPJ_MAX),
+            phone: cleanPhone,
+            cpfOrCnpj: cleanDoc,
             clientType: traderType,
             role: 'client',
-            cityState: traderCity.trim().slice(0, FIELD_LIMITS.CITY_MAX),
+            cityState: cleanCity,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -329,11 +395,11 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
               uid: userProfile.uid,
               name: cleanName,
               email: userProfile.email,
-              phone: traderPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX),
-              cpfOrCnpj: traderDoc.trim().slice(0, FIELD_LIMITS.CPF_CNPJ_MAX),
+              phone: cleanPhone,
+              cpfOrCnpj: cleanDoc,
               clientType: traderType,
               role: userProfile.role,
-              cityState: traderCity.trim().slice(0, FIELD_LIMITS.CITY_MAX),
+              cityState: cleanCity,
               createdAt: userProfile.createdAt,
               updatedAt: serverTimestamp(),
             },
@@ -343,31 +409,38 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
         onProfileSaved();
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `${path}/${user.uid}`);
-      } finally {
-        setTraderSaving(false);
       }
     }
 
     setNegSeller(cleanName);
-    if (traderPhone.trim()) setNegPhone(traderPhone.trim());
+    if (cleanPhone) setNegPhone(cleanPhone);
+
+    const zapMsg = `Olá Dr. Samuel Mascarenha! Cadastro realizado para contato e negociação:\n• Nome/Empresa: ${cleanName}\n• Perfil: ${traderType}\n• CPF/CNPJ: ${
+      cleanDoc || 'A informar'
+    }\n• Cidade/UF: ${cleanCity || 'A informar'}\n• WhatsApp: ${
+      cleanPhone || 'A informar'
+    }\n• O que deseja negociar: ${traderInterest || 'Ouro, Prata, Bronze, Bonde ou Contrato'}`;
+    openWhatsAppDirect(settings.whatsappNumber, zapMsg);
+
+    setTraderSaving(false);
     setTraderDone(true);
   };
 
   const negotiationZapUrl = buildWhatsAppUrl(
     settings.whatsappNumber,
     `Olá Dr. Samuel Mascarenha! Quero abrir negociação de contrato:\n• Ativo: ${negAsset}\n• Negociante: ${
-      negSeller || traderName || user?.displayName || 'A informar'
-    }\n• Quantidade: ${negQty || 'A informar'}\n• Pureza/Série: ${
-      negGrade || 'A informar'
-    }\n• Valor pretendido: ${negPrice ? formatCurrencyBrl(Number(negPrice)) : 'A combinar'}\n• Lastro: ${
-      negDoc || 'A informar'
-    }`
+      negSeller || traderName || activeProfile?.name || 'A informar'
+    }${negPhone ? `\n• Telefone: ${negPhone}` : ''}\n• Quantidade: ${
+      negQty || 'A informar'
+    }\n• Pureza/Série: ${negGrade || 'A informar'}\n• Valor pretendido: ${
+      negPrice ? formatCurrencyBrl(Number(negPrice)) : 'A combinar'
+    }\n• Lastro: ${negDoc || 'A informar'}`
   );
 
   const traderZapUrl = buildWhatsAppUrl(
     settings.whatsappNumber,
-    `Olá Dr. Samuel Mascarenha! Cadastro de Negociante para negócios:\n• Nome/Empresa: ${
-      traderName || 'A informar'
+    `Olá Dr. Samuel Mascarenha! Cadastro para contato e negociação:\n• Nome/Empresa: ${
+      traderName || activeProfile?.name || 'A informar'
     }\n• Perfil: ${traderType}\n• CPF/CNPJ: ${traderDoc || 'A informar'}\n• Cidade/UF: ${
       traderCity || 'A informar'
     }\n• WhatsApp: ${traderPhone || 'A informar'}\n• Interesse de negócio: ${
@@ -524,9 +597,7 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
                   <div className="p-2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-1.5 text-[11px]">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {user
-                        ? 'Contrato salvo na sua conta. Clique em WhatsApp para avançar.'
-                        : 'Proposta pronta! Envie no WhatsApp ou cadastre-se abaixo.'}
+                      Negociação registrada e encaminhada para o WhatsApp (+55 96 9100-6945).
                     </span>
                   </div>
                 )}
@@ -537,7 +608,7 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
                     disabled={negSaving}
                     className="flex-1 py-2 text-[11px] bg-[#0F172A] text-white font-semibold rounded-md hover:bg-slate-800 disabled:opacity-50"
                   >
-                    {negSaving ? 'Registrando...' : 'Abrir Negociação'}
+                    {negSaving ? 'Abrindo...' : 'Abrir Negociação e Zap'}
                   </button>
                   <a
                     href={negotiationZapUrl}
@@ -555,9 +626,9 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
             {floatingMode === 'cadastro' && (
               <form onSubmit={handleSaveTraderRegistration} className="space-y-2.5">
                 <div className="bg-[#F8F8F6] border border-slate-200 rounded-lg p-2 text-[11px] text-slate-700 leading-snug">
-                  <strong className="text-[#0F172A]">Cadastro dos Negociantes aos Negócios:</strong>{' '}
-                  cadastre seus dados aqui para habilitar negociações de Ouro, Prata, Bronze, Bonde
-                  e contratos.
+                  <strong className="text-[#0F172A]">Cadastro dos Negociantes e Clientes:</strong>{' '}
+                  preencha seus dados para liberar a negociação e chamar o Dr. Samuel direto no
+                  WhatsApp (+55 96 9100-6945).
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -572,7 +643,7 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
                   <input
                     type="tel"
                     required
-                    placeholder="WhatsApp (DDD)"
+                    placeholder="WhatsApp (96) 9100-6945"
                     value={traderPhone}
                     onChange={(e) => setTraderPhone(e.target.value)}
                     className="px-2.5 py-1.5 text-xs bg-[#F8F8F6] border border-slate-300 rounded-md"
@@ -602,7 +673,7 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
                     className="px-2 py-1.5 text-[11px] bg-[#F8F8F6] border border-slate-300 rounded-md"
                   >
                     <option value="vendedor_commodities">Negociante de Commodities</option>
-                    <option value="cliente">Cliente / Investidor</option>
+                    <option value="cliente">Cliente / Consignado</option>
                     <option value="advogado_parceiro">Parceiro Jurídico</option>
                   </select>
                   <input
@@ -618,11 +689,7 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
                   <div className="p-2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between gap-2 text-[11px]">
                     <span className="flex items-center gap-1.5">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {user
-                          ? 'Negociante cadastrado na conta!'
-                          : 'Cadastro pronto para envio!'}
-                      </span>
+                      <span>Cadastro salvo e enviado p/ WhatsApp!</span>
                     </span>
                     <button
                       type="button"
@@ -641,21 +708,8 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
                     disabled={traderSaving}
                     className="flex-1 py-2 px-2.5 text-[11px] bg-[#9A3412] text-white font-semibold rounded-md hover:bg-[#7C2D12] disabled:opacity-50 whitespace-nowrap"
                   >
-                    {traderSaving
-                      ? 'Salvando...'
-                      : user
-                      ? 'Salvar Cadastro'
-                      : 'Preparar Cadastro'}
+                    {traderSaving ? 'Salvando...' : 'Cadastrar e Ir p/ Zap'}
                   </button>
-                  {!user && (
-                    <button
-                      type="button"
-                      onClick={onAuthClick}
-                      className="py-2 px-2.5 text-[11px] bg-[#0F172A] text-white font-semibold rounded-md hover:bg-slate-800 whitespace-nowrap"
-                    >
-                      Entrar Google
-                    </button>
-                  )}
                   <a
                     href={traderZapUrl}
                     target="_blank"

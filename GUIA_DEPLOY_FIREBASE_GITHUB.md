@@ -11,7 +11,7 @@ O projeto já está configurado para rodar no **Firebase Hosting** + **Firestore
    * *Se usar outro projeto no Firebase:* troque `"dazzling-decorator-x01dl"` pelo ID do seu projeto.
 3. **`firebase-applet-config.json`** — Contém as chaves públicas do app web Firebase (API Key, `projectId`, `authDomain`, `firestoreDatabaseId`).
    * *Se criar um novo app web no Firebase:* cole aqui o novo objeto de configuração (mantendo `firestoreDatabaseId` se usar banco nomeado, ou `"(default)"` se usar o banco padrão).
-4. **`.github/workflows/firebase-hosting-merge.yml`** — Faz `npm ci && npm run build` e publica no Firebase Hosting automaticamente a cada `push` na branch `main` (ou clicando em **Run workflow** no GitHub).
+4. **`.github/workflows/firebase-hosting-merge.yml`** — Faz `npm install --legacy-peer-deps && npm run build` e publica no Firebase Hosting automaticamente a cada `push` na branch `main` (ou clicando em **Run workflow** no GitHub).
 
 ---
 

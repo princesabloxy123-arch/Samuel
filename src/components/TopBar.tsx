@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { Menu, Scale, X } from 'lucide-react';
-import { User } from 'firebase/auth';
+import { UserProfile } from '../types/domain';
 import { CityFlagsHonorStrip } from './CityFlagsHonorStrip';
 import { MesaNegociosStrip } from './MesaNegociosStrip';
 
 interface TopBarProps {
-  user: User | null;
-  onAuthClick: () => void;
+  activeProfile: UserProfile | null;
+  onNavigateCadastro: () => void;
   onNavigateSection: (sectionId: string) => void;
   onOpenMesaNegocios: () => void;
 }
@@ -20,8 +20,8 @@ const NAV_ITEMS = [
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
-  user,
-  onAuthClick,
+  activeProfile,
+  onNavigateCadastro,
   onNavigateSection,
   onOpenMesaNegocios,
 }) => {
@@ -33,7 +33,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     onNavigateSection(id);
   };
 
-  const firstName = user?.displayName?.split(' ')[0];
+  const firstName = activeProfile?.name?.split(' ')[0];
 
   return (
     <header className="sticky top-0 z-40 bg-[#0B0F17]/95 backdrop-blur border-b border-[#D4A359]/25 text-white">
@@ -85,10 +85,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
-            onClick={onAuthClick}
+            onClick={onNavigateCadastro}
             className="hidden sm:inline-flex items-center justify-center px-5 py-2 text-sm font-semibold text-white bg-[#9A3412] hover:bg-[#7C2D12] border border-[#D4A359]/40 rounded-lg transition-colors whitespace-nowrap shrink-0 max-w-[240px] truncate"
           >
-            {firstName ? `Menu do Doutor · ${firstName}` : 'Menu do Doutor'}
+            {firstName ? `Menu do Doutor · ${firstName}` : 'Cadastro & Negociação'}
           </button>
 
           <button
@@ -135,11 +135,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => {
               setMobileOpen(false);
-              onAuthClick();
+              onNavigateCadastro();
             }}
             className="w-full py-3 px-5 text-sm font-semibold text-white bg-[#9A3412] border border-[#D4A359]/40 rounded-lg"
           >
-            {user ? 'Acessar Menu do Doutor' : 'Menu do Doutor · Entrar / Cadastrar'}
+            {firstName ? `Cadastro Ativo · ${firstName}` : 'Fazer Cadastro & Negociar'}
           </button>
         </div>
       )}

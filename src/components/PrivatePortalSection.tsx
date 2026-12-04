@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
-  Lock,
   Gem,
   FileBarChart2,
   UserCheck,
@@ -11,6 +10,7 @@ import {
   CheckCircle2,
   LogOut,
   FileText,
+  UserPlus,
 } from 'lucide-react';
 import {
   Appointment,
@@ -24,6 +24,7 @@ import {
   formatCurrencyBrl,
   LegalProcess,
   OfficeSettings,
+  openWhatsAppDirect,
   UserProfile,
 } from '../types/domain';
 import {
@@ -36,15 +37,17 @@ import {
 
 interface PrivatePortalSectionProps {
   user: User | null;
-  authReady: boolean;
   userProfile: UserProfile | null;
+  activeProfile: UserProfile | null;
   inquiries: CaseInquiry[];
   commodityOffers: CommodityOffer[];
   reports: ClientReport[];
   clientProcesses: LegalProcess[];
   appointments: Appointment[];
   settings: OfficeSettings;
-  onLoginClick: () => void;
+  onSaveLocalRegistration: (profile: UserProfile) => void;
+  onClearLocalRegistration: () => void;
+  onAddLocalOffer: (offer: CommodityOffer) => void;
   onDataUpdated: () => void;
 }
 
@@ -52,28 +55,32 @@ type PortalTab = 'commodities' | 'relatorios' | 'cadastro' | 'consultas';
 
 export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
   user,
-  authReady,
   userProfile,
+  activeProfile,
   inquiries,
   commodityOffers,
   reports,
   clientProcesses,
   appointments,
   settings,
-  onLoginClick,
+  onSaveLocalRegistration,
+  onClearLocalRegistration,
+  onAddLocalOffer,
   onDataUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<PortalTab>('commodities');
   const [commodityImgError, setCommodityImgError] = useState(false);
 
-  // Profile form state
+  // Registration & profile form state
   const [profileName, setProfileName] = useState('');
   const [profilePhone, setProfilePhone] = useState('');
   const [profileDoc, setProfileDoc] = useState('');
   const [profileCity, setProfileCity] = useState('');
   const [profileType, setProfileType] = useState<ClientType>('cliente');
+  const [profileInterest, setProfileInterest] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState('');
+  const [profileZapUrl, setProfileZapUrl] = useState('');
 
   // Commodity Offer form state
   const [assetType, setAssetType] = useState<CommodityAssetType>('Ouro');
@@ -86,91 +93,133 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
   const [notes, setNotes] = useState('');
   const [savingOffer, setSavingOffer] = useState(false);
   const [offerFeedback, setOfferFeedback] = useState('');
+  const [offerZapUrl, setOfferZapUrl] = useState('');
   const [offerError, setOfferError] = useState('');
 
+  const isRegistered = Boolean(activeProfile || user);
+
   useEffect(() => {
-    if (userProfile) {
-      setProfileName(userProfile.name || '');
-      setProfilePhone(userProfile.phone || '');
-      setProfileDoc(userProfile.cpfOrCnpj || '');
-      setProfileCity(userProfile.cityState || '');
-      setProfileType(userProfile.clientType || 'cliente');
-      setSellerName((prev) => prev || userProfile.name || '');
-      setSellerPhone((prev) => prev || userProfile.phone || '');
+    const source = activeProfile || userProfile;
+    if (source) {
+      setProfileName(source.name || '');
+      setProfilePhone(source.phone || '');
+      setProfileDoc(source.cpfOrCnpj || '');
+      setProfileCity(source.cityState || '');
+      setProfileType(source.clientType || 'cliente');
+      setSellerName((prev) => prev || source.name || '');
+      setSellerPhone((prev) => prev || source.phone || '');
     } else if (user) {
       setProfileName(user.displayName || '');
       setSellerName((prev) => prev || user.displayName || '');
     }
-  }, [userProfile, user]);
+  }, [activeProfile, userProfile, user]);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent, shouldOpenWhatsApp = false) => {
     e.preventDefault();
-    if (!user) return;
     setProfileFeedback('');
     setSavingProfile(true);
 
-    const path = 'users';
-    const cleanName = (profileName.trim() || user.displayName || 'Cliente').slice(
+    const cleanName = (profileName.trim() || user?.displayName || 'Cliente').slice(
       0,
       FIELD_LIMITS.NAME_MAX
     );
+    const cleanPhone = profilePhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX);
+    const cleanDoc = profileDoc.trim().slice(0, FIELD_LIMITS.CPF_CNPJ_MAX);
+    const cleanCity = profileCity.trim().slice(0, FIELD_LIMITS.CITY_MAX);
 
-    try {
-      const ref = doc(db, path, user.uid);
-      if (!userProfile) {
-        await setDoc(ref, {
-          uid: user.uid,
-          name: cleanName,
-          email: (user.email || '').slice(0, FIELD_LIMITS.EMAIL_MAX),
-          phone: profilePhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX),
-          cpfOrCnpj: profileDoc.trim().slice(0, FIELD_LIMITS.CPF_CNPJ_MAX),
-          clientType: profileType,
-          role: 'client',
-          cityState: profileCity.trim().slice(0, FIELD_LIMITS.CITY_MAX),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(
-          ref,
-          {
-            uid: userProfile.uid,
+    const savedProfile: UserProfile = {
+      uid: user?.uid || activeProfile?.uid || createSafeId('cad'),
+      name: cleanName,
+      email: user?.email || activeProfile?.email || '',
+      phone: cleanPhone,
+      cpfOrCnpj: cleanDoc,
+      clientType: profileType,
+      role: activeProfile?.role || 'client',
+      cityState: cleanCity,
+    };
+
+    onSaveLocalRegistration(savedProfile);
+    setSellerName((prev) => prev || cleanName);
+    if (cleanPhone) setSellerPhone((prev) => prev || cleanPhone);
+
+    if (user) {
+      const path = 'users';
+      try {
+        const ref = doc(db, path, user.uid);
+        if (!userProfile) {
+          await setDoc(ref, {
+            uid: user.uid,
             name: cleanName,
-            email: userProfile.email,
-            phone: profilePhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX),
-            cpfOrCnpj: profileDoc.trim().slice(0, FIELD_LIMITS.CPF_CNPJ_MAX),
+            email: (user.email || '').slice(0, FIELD_LIMITS.EMAIL_MAX),
+            phone: cleanPhone,
+            cpfOrCnpj: cleanDoc,
             clientType: profileType,
-            role: userProfile.role,
-            cityState: profileCity.trim().slice(0, FIELD_LIMITS.CITY_MAX),
-            createdAt: userProfile.createdAt,
+            role: 'client',
+            cityState: cleanCity,
+            createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          },
-          { merge: false }
-        );
+          });
+        } else {
+          await setDoc(
+            ref,
+            {
+              uid: userProfile.uid,
+              name: cleanName,
+              email: userProfile.email,
+              phone: cleanPhone,
+              cpfOrCnpj: cleanDoc,
+              clientType: profileType,
+              role: userProfile.role,
+              cityState: cleanCity,
+              createdAt: userProfile.createdAt,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: false }
+          );
+        }
+        onDataUpdated();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `${path}/${user.uid}`);
       }
-      setProfileFeedback('Cadastro pessoal atualizado e protegido na sua conta.');
-      onDataUpdated();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `${path}/${user.uid}`);
-    } finally {
-      setSavingProfile(false);
     }
+
+    const regMsg = `Olá Dr. Samuel Mascarenha! Concluí meu cadastro para contato e negociação:\n• Nome / Empresa: ${cleanName}\n• WhatsApp: ${
+      cleanPhone || 'A informar'
+    }\n• CPF / CNPJ: ${cleanDoc || 'A informar'}\n• Cidade / UF: ${
+      cleanCity || 'A informar'
+    }\n• Perfil: ${profileType}${
+      profileInterest.trim() ? `\n• Interesse / Assunto: ${profileInterest.trim()}` : ''
+    }`;
+
+    const zapUrl = shouldOpenWhatsApp
+      ? openWhatsAppDirect(settings.whatsappNumber, regMsg)
+      : buildWhatsAppUrl(settings.whatsappNumber, regMsg);
+
+    setProfileZapUrl(zapUrl);
+    setProfileFeedback(
+      'Cadastro concluído! Sua área de negociação foi liberada e você pode falar direto com o Dr. Samuel no WhatsApp.'
+    );
+    setSavingProfile(false);
   };
 
   const handleSubmitCommodityOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
     setOfferError('');
     setOfferFeedback('');
 
-    const cleanSeller = (sellerName.trim() || user.displayName || 'Vendedor').slice(
-      0,
-      FIELD_LIMITS.NAME_MAX
-    );
+    const cleanSeller = (
+      sellerName.trim() ||
+      activeProfile?.name ||
+      user?.displayName ||
+      'Vendedor'
+    ).slice(0, FIELD_LIMITS.NAME_MAX);
     const cleanQty = quantityLabel.trim().slice(0, FIELD_LIMITS.QUANTITY_MAX);
     const cleanGrade = purityOrGrade.trim().slice(0, FIELD_LIMITS.GRADE_MAX);
     const cleanOrigin = originDocumentation.trim().slice(0, FIELD_LIMITS.DOC_ORIGIN_MAX);
-    const cleanPhone = sellerPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX);
+    const cleanPhone = (sellerPhone.trim() || activeProfile?.phone || '').slice(
+      0,
+      FIELD_LIMITS.PHONE_MAX
+    );
     const cleanNotes = notes.trim().slice(0, FIELD_LIMITS.NOTES_MAX);
     const price = Math.max(0, Number(askingPriceBrl) || 0);
 
@@ -181,37 +230,65 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
 
     setSavingOffer(true);
     const offerId = createSafeId('cmd');
-    const path = 'commodity_offers';
+    const localOffer: CommodityOffer = {
+      id: offerId,
+      ownerId: user?.uid || activeProfile?.uid || 'local-trader',
+      sellerName: cleanSeller,
+      ...(cleanPhone ? { sellerPhone: cleanPhone } : {}),
+      assetType,
+      quantityLabel: cleanQty,
+      purityOrGrade: cleanGrade,
+      askingPriceBrl: price,
+      originDocumentation: cleanOrigin,
+      ...(cleanNotes ? { notes: cleanNotes } : {}),
+      status: 'Proposta Enviada',
+    };
 
-    try {
-      await setDoc(doc(collection(db, path), offerId), {
-        ownerId: user.uid,
-        sellerName: cleanSeller,
-        ...(cleanPhone ? { sellerPhone: cleanPhone } : {}),
-        assetType,
-        quantityLabel: cleanQty,
-        purityOrGrade: cleanGrade,
-        askingPriceBrl: price,
-        originDocumentation: cleanOrigin,
-        ...(cleanNotes ? { notes: cleanNotes } : {}),
-        status: 'Proposta Enviada',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setQuantityLabel('');
-      setPurityOrGrade('');
-      setAskingPriceBrl('');
-      setOriginDocumentation('');
-      setNotes('');
-      setOfferFeedback(
-        'Proposta de venda registrada na Mesa Privada. Você pode acompanhar a avaliação aqui ou abrir negociação direta pelo WhatsApp.'
-      );
-      onDataUpdated();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `${path}/${offerId}`);
-    } finally {
-      setSavingOffer(false);
+    onAddLocalOffer(localOffer);
+
+    if (user) {
+      const path = 'commodity_offers';
+      try {
+        await setDoc(doc(collection(db, path), offerId), {
+          ownerId: user.uid,
+          sellerName: cleanSeller,
+          ...(cleanPhone ? { sellerPhone: cleanPhone } : {}),
+          assetType,
+          quantityLabel: cleanQty,
+          purityOrGrade: cleanGrade,
+          askingPriceBrl: price,
+          originDocumentation: cleanOrigin,
+          ...(cleanNotes ? { notes: cleanNotes } : {}),
+          status: 'Proposta Enviada',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        onDataUpdated();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `${path}/${offerId}`);
+      }
     }
+
+    const zapMessage = `Olá Dr. Samuel Mascarenha! Enviei uma proposta de negociação pela plataforma:\n• Ativo: ${assetType}\n• Vendedor / Empresa: ${cleanSeller}${
+      cleanPhone ? `\n• WhatsApp: ${cleanPhone}` : ''
+    }\n• Quantidade / Peso: ${cleanQty}\n• Pureza / Série: ${cleanGrade}\n• Valor Pretendido: ${
+      price > 0 ? formatCurrencyBrl(price) : 'A combinar'
+    }\n• Lastro / Documentação: ${cleanOrigin}${
+      cleanNotes ? `\n• Observações: ${cleanNotes}` : ''
+    }`;
+
+    const directUrl = openWhatsAppDirect(settings.whatsappNumber, zapMessage);
+    setOfferZapUrl(directUrl);
+
+    setQuantityLabel('');
+    setPurityOrGrade('');
+    setAskingPriceBrl('');
+    setOriginDocumentation('');
+    setNotes('');
+    setOfferFeedback(
+      'Negociação registrada e encaminhada com todos os dados para o WhatsApp do Dr. Samuel (+55 96 9100-6945).'
+    );
+    setSavingOffer(false);
   };
 
   const exportDetailedReportCsv = () => {
@@ -272,43 +349,46 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
           <div className="max-w-3xl">
             <p className="text-xs font-semibold tracking-wide text-[#B45309] mb-1">
-              Área Privada para Clientes Cadastrados
+              Cadastro Direto & Mesa de Negociação
             </p>
             <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0F172A] text-balance">
-              Mesa Privada de Commodities & Relatórios Exclusivos
+              Mesa Privada de Commodities & Cadastro para Atendimento
             </h2>
             <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-              Espaço reservado exclusivamente para clientes autenticados: negocie venda de{' '}
-              <strong className="text-[#0F172A]">Ouro, Prata, Bronze e Bonde</strong> diretamente
-              com o Dr. Samuel Mascarenha, atualize seu cadastro e acesse relatórios detalhados.
+              Faça seu cadastro direto abaixo para negociar venda de{' '}
+              <strong className="text-[#0F172A]">Ouro, Prata, Bronze e Bonde</strong> ou tratar seu
+              caso diretamente no WhatsApp do Dr. Samuel Mascarenha (+55 96 9100-6945).
             </p>
           </div>
 
-          {user && (
+          {isRegistered && (
             <div className="flex items-center gap-3 shrink-0">
               <div className="text-right">
                 <p className="text-xs font-semibold text-[#0F172A]">
-                  {userProfile?.name || user.displayName || 'Cliente Autenticado'}
+                  {activeProfile?.name || user?.displayName || 'Cliente Cadastrado'}
                 </p>
-                <p className="text-xs text-slate-500">{user.email}</p>
+                <p className="text-xs text-slate-500">
+                  {activeProfile?.phone || activeProfile?.cityState || 'Cadastro Ativo'}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => signOutUser()}
+                onClick={() => {
+                  onClearLocalRegistration();
+                  if (user) {
+                    signOutUser();
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>Sair</span>
+                <span>Alterar Cadastro</span>
               </button>
             </div>
           )}
         </div>
 
-        {!authReady ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-            Verificando sessão segura...
-          </div>
-        ) : !user ? (
+        {!isRegistered ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="lg:col-span-5 bg-[#0F172A] relative min-h-[280px]">
               {!commodityImgError ? (
@@ -326,74 +406,149 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-6 text-white">
                 <p className="text-xs font-semibold text-[#F59E0B]">
-                  Acesso Restrito · Compliance & Lastro
+                  Atendimento Direto · Dr. Samuel Mascarenha
                 </p>
                 <p className="text-sm font-medium mt-1">
-                  Ouro · Prata · Bronze · Bondes & Títulos
+                  Ouro · Prata · Bronze · Bondes & Direito Bancário
                 </p>
               </div>
             </div>
 
-            <div className="lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between space-y-6">
+            <form
+              onSubmit={(e) => handleSaveProfile(e, true)}
+              className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between space-y-5"
+            >
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#B45309]">
-                  <Lock className="w-4 h-4" />
-                  <span>Autenticação Obrigatória</span>
+                  <UserPlus className="w-4 h-4" />
+                  <span>Cadastro Rápido de Cliente ou Negociante</span>
                 </div>
                 <h3 className="text-2xl sm:text-3xl font-display font-bold text-[#0F172A]">
-                  Faça login ou cadastre-se para negociar commodities e acessar seus relatórios
+                  Cadastre seus dados para entrar em contato e iniciar sua negociação
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Por sigilo profissional e segurança documental (KYC), a aba de{' '}
-                  <strong>negociação de compra e venda de commodities</strong> (Ouro, Prata, Bronze
-                  e Bonde) e os <strong>relatórios financeiros/jurídicos detalhados</strong> ficam
-                  visíveis apenas após o login na sua conta.
+                  Não é necessário entrar com Google. Preencha seu cadastro abaixo para liberar a
+                  mesa de negociação de commodities e encaminhar seus dados direto para o WhatsApp
+                  do Dr. Samuel (<span className="font-mono font-semibold">+55 96 9100-6945</span>).
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs text-slate-700">
-                  <div className="p-3.5 rounded-lg bg-[#F8F8F6] border border-slate-200">
-                    <p className="font-semibold text-[#0F172A] mb-1">
-                      Mesa de Compra de Commodities
-                    </p>
-                    <p className="text-slate-600">
-                      Envie lotes de ouro, prata, bronze ou bondes com lastro para negociação
-                      direta com Dr. Samuel Mascarenha.
-                    </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Nome Completo / Razão Social
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={FIELD_LIMITS.NAME_MAX}
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                      placeholder="Seu nome ou empresa"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
+                    />
                   </div>
-                  <div className="p-3.5 rounded-lg bg-[#F8F8F6] border border-slate-200">
-                    <p className="font-semibold text-[#0F172A] mb-1">
-                      Relatórios Detalhados Exclusivos
-                    </p>
-                    <p className="text-slate-600">
-                      Acompanhe pareceres, cálculos de restituição em consignados e histórico
-                      completo dos seus atendimentos.
-                    </p>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Seu WhatsApp / Telefone
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={FIELD_LIMITS.PHONE_MAX}
+                      value={profilePhone}
+                      onChange={(e) => setProfilePhone(e.target.value)}
+                      placeholder="(96) 9100-6945"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      CPF ou CNPJ
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={FIELD_LIMITS.CPF_CNPJ_MAX}
+                      value={profileDoc}
+                      onChange={(e) => setProfileDoc(e.target.value)}
+                      placeholder="000.000.000-00"
+                      className="w-full px-3 py-2 text-sm font-mono bg-[#F8F8F6] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Cidade / Estado
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={FIELD_LIMITS.CITY_MAX}
+                      value={profileCity}
+                      onChange={(e) => setProfileCity(e.target.value)}
+                      placeholder="Ex.: Macapá · AP"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Perfil do Cadastro
+                    </label>
+                    <select
+                      value={profileType}
+                      onChange={(e) => setProfileType(e.target.value as ClientType)}
+                      className="w-full px-3 py-2 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
+                    >
+                      <option value="vendedor_commodities">Negociante de Commodities</option>
+                      <option value="cliente">Cliente Jurídico / Consignado</option>
+                      <option value="advogado_parceiro">Advogado Parceiro</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      O que deseja negociar ou tratar?
+                    </label>
+                    <input
+                      type="text"
+                      value={profileInterest}
+                      onChange={(e) => setProfileInterest(e.target.value)}
+                      placeholder="Ex.: Ouro, Prata, Contrato, Consignado"
+                      className="w-full px-3 py-2 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
+                    />
                   </div>
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center gap-4">
+              <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center gap-3">
                 <button
-                  type="button"
-                  onClick={onLoginClick}
-                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#0F172A] rounded-lg hover:bg-slate-800 transition-colors"
+                  type="submit"
+                  disabled={savingProfile}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#0F172A] rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
                 >
                   <UserCheck className="w-4 h-4" />
-                  <span>Entrar / Cadastrar com Google</span>
+                  <span>
+                    {savingProfile ? 'Salvando Cadastro...' : 'Cadastrar e Ir p/ Negociação & Zap'}
+                  </span>
                 </button>
                 <a
                   href={buildWhatsAppUrl(
                     settings.whatsappNumber,
-                    'Olá Dr. Samuel Mascarenha, gostaria de informações sobre venda de commodities / acesso à área do cliente.'
+                    `Olá Dr. Samuel Mascarenha! Quero falar diretamente sobre uma negociação ou atendimento.${
+                      profileName ? `\n• Nome: ${profileName}` : ''
+                    }${profilePhone ? `\n• WhatsApp: ${profilePhone}` : ''}${
+                      profileInterest ? `\n• Assunto: ${profileInterest}` : ''
+                    }`
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 text-xs font-semibold text-[#15803D] hover:underline underline-offset-4"
+                  className="inline-flex items-center gap-2 px-4 py-3 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534] transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>Dúvidas no cadastro? Falar no WhatsApp</span>
+                  <span>Chamar Direto no WhatsApp (+55 96 9100-6945)</span>
                 </a>
               </div>
-            </div>
+            </form>
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -518,7 +673,7 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                           maxLength={FIELD_LIMITS.PHONE_MAX}
                           value={sellerPhone}
                           onChange={(e) => setSellerPhone(e.target.value)}
-                          placeholder="(11) 99999-9999"
+                          placeholder="(96) 9100-6945"
                           className="w-full px-3 py-2 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
                         />
                       </div>
@@ -605,9 +760,22 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                       </p>
                     )}
                     {offerFeedback && (
-                      <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>{offerFeedback}</span>
+                      <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-lg space-y-2">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>{offerFeedback}</span>
+                        </div>
+                        {offerZapUrl && (
+                          <a
+                            href={offerZapUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534]"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Abrir Negociação no WhatsApp (+55 96 9100-6945)</span>
+                          </a>
+                        )}
                       </div>
                     )}
 
@@ -617,17 +785,19 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                         disabled={savingOffer}
                         className="px-5 py-2.5 text-sm font-semibold text-white bg-[#0F172A] rounded-lg hover:bg-slate-800 disabled:opacity-50"
                       >
-                        {savingOffer ? 'Enviando Proposta...' : 'Enviar Proposta Privada'}
+                        {savingOffer ? 'Enviando...' : 'Registrar e Abrir no WhatsApp'}
                       </button>
 
                       <a
                         href={buildWhatsAppUrl(
                           settings.whatsappNumber,
-                          `Olá Dr. Samuel Mascarenha! Quero negociar venda de commodity (${assetType}):\n• Quantidade: ${
+                          `Olá Dr. Samuel Mascarenha! Quero negociar venda de commodity (${assetType}):\n• Vendedor: ${
+                            sellerName || activeProfile?.name || 'A informar'
+                          }${sellerPhone ? `\n• WhatsApp: ${sellerPhone}` : ''}\n• Quantidade: ${
                             quantityLabel || 'A informar'
                           }\n• Pureza/Série: ${purityOrGrade || 'A informar'}\n• Valor pretendido: ${
                             askingPriceBrl ? formatCurrencyBrl(Number(askingPriceBrl)) : 'A combinar'
-                          }`
+                          }\n• Lastro: ${originDocumentation || 'A informar'}`
                         )}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -664,7 +834,7 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                       {commodityOffers.length === 0 ? (
                         <p className="text-xs text-slate-500 py-4 bg-[#F8F8F6] border border-slate-200 rounded-lg px-4">
                           Você ainda não enviou propostas de venda de commodities. Use o formulário
-                          ao lado para iniciar uma negociação privada.
+                          ao lado para iniciar uma negociação direta.
                         </p>
                       ) : (
                         <div className="space-y-3">
@@ -697,6 +867,20 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                                   {offer.deskResponse && <p>{offer.deskResponse}</p>}
                                 </div>
                               )}
+                              <div className="pt-1">
+                                <a
+                                  href={buildWhatsAppUrl(
+                                    settings.whatsappNumber,
+                                    `Olá Dr. Samuel Mascarenha! Quero prosseguir com minha negociação de ${offer.assetType}:\n• Vendedor: ${offer.sellerName}\n• Quantidade: ${offer.quantityLabel} (${offer.purityOrGrade})\n• Valor: ${formatCurrencyBrl(offer.askingPriceBrl)}\n• Lastro: ${offer.originDocumentation}`
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#15803D] hover:underline underline-offset-4"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>Negociar este lote no WhatsApp</span>
+                                </a>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -769,8 +953,7 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                       <p className="text-xs text-slate-500">
                         Assim que o Dr. Samuel Mascarenha concluir a análise do seu extrato
                         consignado, processo ou lote de commodity, o relatório detalhado aparecerá
-                        aqui automaticamente. Seu código de identificação do cliente (UID) é{' '}
-                        <span className="font-mono text-[#0F172A]">{user.uid}</span>.
+                        aqui para você ({activeProfile?.name || user?.displayName || 'Cliente'}).
                       </p>
                     </div>
                   ) : (
@@ -960,13 +1143,17 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
             )}
 
             {activeTab === 'cadastro' && (
-              <form onSubmit={handleSaveProfile} className="p-6 sm:p-8 max-w-3xl space-y-5">
+              <form
+                onSubmit={(e) => handleSaveProfile(e, false)}
+                className="p-6 sm:p-8 max-w-3xl space-y-5"
+              >
                 <div>
                   <h3 className="text-2xl font-display font-bold text-[#0F172A]">
-                    Cadastro Pessoal do Cliente
+                    Cadastro Pessoal do Cliente / Negociante
                   </h3>
                   <p className="text-xs text-slate-600 mt-1">
-                    Seus dados são protegidos com isolamento estrito na sua conta ({user.uid}).
+                    Mantenha seus dados atualizados para agilizar negociações e contato direto no
+                    WhatsApp (+55 96 9100-6945).
                   </p>
                 </div>
 
@@ -993,7 +1180,7 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                       maxLength={FIELD_LIMITS.PHONE_MAX}
                       value={profilePhone}
                       onChange={(e) => setProfilePhone(e.target.value)}
-                      placeholder="(11) 99999-9999"
+                      placeholder="(96) 9100-6945"
                       className="w-full px-3.5 py-2.5 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -1019,7 +1206,7 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                       maxLength={FIELD_LIMITS.CITY_MAX}
                       value={profileCity}
                       onChange={(e) => setProfileCity(e.target.value)}
-                      placeholder="Ex.: Salvador · BA"
+                      placeholder="Ex.: Macapá · AP"
                       className="w-full px-3.5 py-2.5 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg"
                     />
                   </div>
@@ -1052,19 +1239,50 @@ export const PrivatePortalSection: React.FC<PrivatePortalSectionProps> = ({
                 </div>
 
                 {profileFeedback && (
-                  <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-lg">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{profileFeedback}</span>
+                  <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-lg space-y-2">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{profileFeedback}</span>
+                    </div>
+                    {profileZapUrl && (
+                      <a
+                        href={profileZapUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534]"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Enviar Cadastro no WhatsApp (+55 96 9100-6945)</span>
+                      </a>
+                    )}
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="px-6 py-2.5 text-sm font-semibold text-white bg-[#0F172A] rounded-lg hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {savingProfile ? 'Salvando...' : 'Salvar Cadastro Pessoal'}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="px-6 py-2.5 text-sm font-semibold text-white bg-[#0F172A] rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {savingProfile ? 'Salvando...' : 'Atualizar Cadastro'}
+                  </button>
+                  <a
+                    href={buildWhatsAppUrl(
+                      settings.whatsappNumber,
+                      `Olá Dr. Samuel Mascarenha! Dados do meu cadastro:\n• Nome: ${
+                        profileName || activeProfile?.name || 'Cliente'
+                      }\n• WhatsApp: ${profilePhone || 'A informar'}\n• CPF/CNPJ: ${
+                        profileDoc || 'A informar'
+                      }\n• Cidade/UF: ${profileCity || 'A informar'}\n• Perfil: ${profileType}`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534]"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Enviar Cadastro no WhatsApp</span>
+                  </a>
+                </div>
               </form>
             )}
           </div>

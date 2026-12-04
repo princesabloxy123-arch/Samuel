@@ -7,14 +7,17 @@ import {
   BookOpen,
   MessageCircle,
   CheckCircle2,
-  Lock,
+  Send,
 } from 'lucide-react';
 import { analyzeLegalContext, LegalGuidanceRecommendation } from '../data/legalKnowledge';
 import {
   buildWhatsAppUrl,
+  CaseInquiry,
   FIELD_LIMITS,
   LegalArea,
   OfficeSettings,
+  openWhatsAppDirect,
+  UserProfile,
 } from '../types/domain';
 import {
   createSafeId,
@@ -25,9 +28,10 @@ import {
 
 interface LegalGuidanceToolProps {
   user: User | null;
+  activeProfile: UserProfile | null;
   selectedAreaExternal: LegalArea | null;
   settings: OfficeSettings;
-  onRequestLogin: () => void;
+  onAddLocalInquiry: (inquiry: CaseInquiry) => void;
   onInquirySaved: () => void;
 }
 
@@ -43,9 +47,10 @@ const AREAS: LegalArea[] = [
 
 export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
   user,
+  activeProfile,
   selectedAreaExternal,
   settings,
-  onRequestLogin,
+  onAddLocalInquiry,
   onInquirySaved,
 }) => {
   const [area, setArea] = useState<LegalArea>('Consignados');
@@ -55,6 +60,7 @@ export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
   const [recommendation, setRecommendation] = useState<LegalGuidanceRecommendation | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedZapUrl, setSavedZapUrl] = useState('');
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -64,10 +70,15 @@ export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
   }, [selectedAreaExternal]);
 
   useEffect(() => {
-    if (user?.displayName && !clientName) {
+    if (activeProfile?.name && !clientName) {
+      setClientName(activeProfile.name);
+    } else if (user?.displayName && !clientName) {
       setClientName(user.displayName);
     }
-  }, [user, clientName]);
+    if (activeProfile?.phone && !clientPhone) {
+      setClientPhone(activeProfile.phone);
+    }
+  }, [activeProfile, user, clientName, clientPhone]);
 
   const handleAnalyze = (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,21 +99,22 @@ export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
 
   const handleSaveInquiry = async () => {
     setFormError('');
-    if (!user) {
-      onRequestLogin();
-      return;
-    }
+    setSavedSuccess(false);
 
-    const cleanName = (clientName || user.displayName || 'Cliente').trim().slice(0, FIELD_LIMITS.NAME_MAX);
-    const cleanPhone = clientPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX);
+    const cleanName = (clientName || activeProfile?.name || user?.displayName || 'Cliente')
+      .trim()
+      .slice(0, FIELD_LIMITS.NAME_MAX);
+    const cleanPhone = (clientPhone || activeProfile?.phone || '')
+      .trim()
+      .slice(0, FIELD_LIMITS.PHONE_MAX);
     const cleanContext = situationContext.trim().slice(0, FIELD_LIMITS.CONTEXT_MAX);
 
     if (cleanName.length < 2) {
-      setFormError('Informe seu nome completo para registrar a pesquisa jurídica.');
+      setFormError('Informe seu nome completo para registrar e enviar seu pedido.');
       return;
     }
     if (cleanContext.length < FIELD_LIMITS.CONTEXT_MIN) {
-      setFormError('Escreva sua fala e o contexto da situação antes de salvar.');
+      setFormError('Escreva sua fala e o contexto da situação antes de enviar.');
       return;
     }
 
@@ -111,41 +123,67 @@ export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
     setSaving(true);
 
     const inquiryId = createSafeId('inq');
-    const path = 'case_inquiries';
-    try {
-      await setDoc(doc(collection(db, path), inquiryId), {
-        ownerId: user.uid,
-        clientName: cleanName,
-        ...(cleanPhone ? { clientPhone: cleanPhone } : {}),
-        area: currentRec.area,
-        situationContext: cleanContext,
-        indicatedLaws: currentRec.indicatedLaws.slice(0, FIELD_LIMITS.LAWS_MAX),
-        indicatedProcess: currentRec.indicatedProcess.slice(0, FIELD_LIMITS.PROCESS_REC_MAX),
-        status: 'Registrado',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setSavedSuccess(true);
-      onInquirySaved();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `${path}/${inquiryId}`);
-    } finally {
-      setSaving(false);
+    const localRecord: CaseInquiry = {
+      id: inquiryId,
+      ownerId: user?.uid || activeProfile?.uid || 'local-client',
+      clientName: cleanName,
+      ...(cleanPhone ? { clientPhone: cleanPhone } : {}),
+      area: currentRec.area,
+      situationContext: cleanContext,
+      indicatedLaws: currentRec.indicatedLaws.slice(0, FIELD_LIMITS.LAWS_MAX),
+      indicatedProcess: currentRec.indicatedProcess.slice(0, FIELD_LIMITS.PROCESS_REC_MAX),
+      status: 'Registrado',
+    };
+
+    onAddLocalInquiry(localRecord);
+
+    if (user) {
+      const path = 'case_inquiries';
+      try {
+        await setDoc(doc(collection(db, path), inquiryId), {
+          ownerId: user.uid,
+          clientName: cleanName,
+          ...(cleanPhone ? { clientPhone: cleanPhone } : {}),
+          area: currentRec.area,
+          situationContext: cleanContext,
+          indicatedLaws: currentRec.indicatedLaws.slice(0, FIELD_LIMITS.LAWS_MAX),
+          indicatedProcess: currentRec.indicatedProcess.slice(0, FIELD_LIMITS.PROCESS_REC_MAX),
+          status: 'Registrado',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        onInquirySaved();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `${path}/${inquiryId}`);
+      }
     }
+
+    const msg = `Olá Dr. Samuel Mascarenha! Solicitação enviada pelo site:\n• Nome: ${cleanName}${
+      cleanPhone ? `\n• WhatsApp: ${cleanPhone}` : ''
+    }\n• Área identificada: ${currentRec.area}\n• Situação: ${cleanContext.slice(
+      0,
+      380
+    )}\n• Lei indicada: ${currentRec.indicatedLaws}\n• Processo sugerido: ${
+      currentRec.indicatedProcess
+    }`;
+
+    const directUrl = openWhatsAppDirect(settings.whatsappNumber, msg);
+    setSavedZapUrl(directUrl);
+    setSavedSuccess(true);
+    setSaving(false);
   };
 
   const zapMessage = recommendation
-    ? `Olá Dr. Samuel Mascarenha! Registrei minha pesquisa na plataforma:\n• Nome: ${
-        clientName || user?.displayName || 'Visitante'
-      }\n• Área identificada: ${recommendation.area}\n• Situação: ${situationContext.slice(
-        0,
-        350
-      )}\n• Lei indicada: ${recommendation.indicatedLaws}\n• Processo sugerido: ${
-        recommendation.indicatedProcess
-      }`
+    ? `Olá Dr. Samuel Mascarenha! Solicitação enviada pelo site:\n• Nome: ${
+        clientName || activeProfile?.name || 'Visitante'
+      }${clientPhone ? `\n• WhatsApp: ${clientPhone}` : ''}\n• Área identificada: ${
+        recommendation.area
+      }\n• Situação: ${situationContext.slice(0, 380)}\n• Lei indicada: ${
+        recommendation.indicatedLaws
+      }\n• Processo sugerido: ${recommendation.indicatedProcess}`
     : `Olá Dr. Samuel Mascarenha! Gostaria de explicar minha situação jurídica (${area}): ${situationContext.slice(
         0,
-        350
+        380
       )}`;
 
   return (
@@ -223,7 +261,7 @@ export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
                   maxLength={FIELD_LIMITS.PHONE_MAX}
                   value={clientPhone}
                   onChange={(e) => setClientPhone(e.target.value)}
-                  placeholder="(11) 99999-9999"
+                  placeholder="(96) 9100-6945"
                   className="w-full px-3.5 py-2.5 text-sm bg-[#F8F8F6] border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F172A]"
                 />
               </div>
@@ -269,25 +307,31 @@ export const LegalGuidanceTool: React.FC<LegalGuidanceToolProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={handleSaveInquiry}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-[#0F172A] bg-[#F8F8F6] border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                {!user && <Lock className="w-3.5 h-3.5" />}
-                <span>
-                  {saving
-                    ? 'Salvando...'
-                    : user
-                    ? 'Registrar na Minha Conta'
-                    : 'Entrar e Salvar Contexto'}
-                </span>
+                <Send className="w-4 h-4" />
+                <span>{saving ? 'Enviando...' : 'Registrar e Enviar no WhatsApp'}</span>
               </button>
             </div>
 
             {savedSuccess && (
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>
-                  Sua fala e orientação jurídica foram salvas com segurança na sua conta.
-                </span>
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    Seu pedido foi registrado e encaminhado com os dados completos para o WhatsApp
+                    do Dr. Samuel (+55 96 9100-6945).
+                  </span>
+                </div>
+                <a
+                  href={savedZapUrl || buildWhatsAppUrl(settings.whatsappNumber, zapMessage)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-lg hover:bg-[#166534]"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Abrir WhatsApp (+55 96 9100-6945)</span>
+                </a>
               </div>
             )}
           </form>
