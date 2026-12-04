@@ -1,12 +1,12 @@
 {
-  "projectId": "dazzling-decorator-x01dl",
-  "appId": "1:990966506864:web:5eae7832c221fe72239bb5",
-  "apiKey": "AIzaSyDnyj2cecuJ4_ua-oPtSBKqsVj5lxIJ5Ms",
-  "authDomain": "dazzling-decorator-x01dl.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-9c9796c9-b894-498f-aff1-0b3308cdf41a",
-  "storageBucket": "dazzling-decorator-x01dl.firebasestorage.app",
-  "messagingSenderId": "990966506864",
+  "projectId": "samuel-52840",
+  "appId": "COLE_AQUI_SEU_APP_ID",
+  "apiKey": "COLE_AQUI_SUA_API_KEY",
+  "authDomain": "samuel-52840.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "samuel-52840.firebasestorage.app",
+  "messagingSenderId": "COLE_AQUI_SEU_MESSAGING_SENDER_ID",
   "measurementId": "",
-  "oAuthClientId": "990966506864-3dk3o84qluriafk6hop21kmrhbtcuvnn.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
