@@ -80,12 +80,19 @@
 }
 
 .animate-vertical-marquee {
-  animation: vertical-marquee-scroll 68s linear infinite;
+  animation: vertical-marquee-scroll 28s linear infinite;
+  will-change: transform;
+}
+
+.animate-vertical-marquee-fast {
+  animation: vertical-marquee-scroll 18s linear infinite;
   will-change: transform;
 }
 
 .vertical-marquee-wrapper:hover .animate-vertical-marquee,
-.vertical-marquee-wrapper:focus-within .animate-vertical-marquee {
+.vertical-marquee-wrapper:focus-within .animate-vertical-marquee,
+.vertical-marquee-wrapper:hover .animate-vertical-marquee-fast,
+.vertical-marquee-wrapper:focus-within .animate-vertical-marquee-fast {
   animation-play-state: paused;
 }
 

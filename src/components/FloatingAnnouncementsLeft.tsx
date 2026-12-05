@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Baby,
   BookOpen,
@@ -23,38 +23,13 @@ import {
   OfficeSettings,
   OFFICIAL_DOCTOR_WHATSAPP_DISPLAY,
 } from '../types/domain';
+import { useMarketQuotes } from '../hooks/useMarketQuotes';
 
 interface FloatingAnnouncementsLeftProps {
   settings: OfficeSettings;
   onSelectTopic: (target: DoctorMenuTab) => void;
   onOpenNegotiation: () => void;
 }
-
-interface MarketQuotesState {
-  usdBrl: number;
-  usdChangePct: number;
-  goldOzUsd: number;
-  goldGramBrl: number;
-  goldContractKgBrl: number;
-  silverGramBrl: number;
-  bronzeKgBrl: number;
-  bondeUsdRef: number;
-  updatedLabel: string;
-  isLive: boolean;
-}
-
-const DEFAULT_QUOTES: MarketQuotesState = {
-  usdBrl: 5.82,
-  usdChangePct: 0.42,
-  goldOzUsd: 2652.4,
-  goldGramBrl: (2652.4 / 31.1035) * 5.82,
-  goldContractKgBrl: (2652.4 / 31.1035) * 5.82 * 1000,
-  silverGramBrl: (31.35 / 31.1035) * 5.82,
-  bronzeKgBrl: 64.8,
-  bondeUsdRef: 1000000,
-  updatedLabel: 'Mercado · Referência',
-  isLive: false,
-};
 
 export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps> = ({
   settings,
@@ -63,104 +38,15 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
 }) => {
   const [minimized, setMinimized] = useState(false);
   const [mobileExpanded, setMobileExpanded] = useState(false);
-  const [quotes, setQuotes] = useState<MarketQuotesState>(DEFAULT_QUOTES);
+  const quotes = useMarketQuotes();
 
-  useEffect(() => {
-    let active = true;
-
-    async function fetchQuotes() {
-      let nextUsd = DEFAULT_QUOTES.usdBrl;
-      let nextUsdPct = DEFAULT_QUOTES.usdChangePct;
-      let nextGoldOzUsd = DEFAULT_QUOTES.goldOzUsd;
-      let nextSilverOzUsd = 31.35;
-      let anyLive = false;
-
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 4500);
-
-      try {
-        const fxRes = await fetch(
-          'https://economia.awesomeapi.com.br/json/last/USD-BRL',
-          { signal: controller.signal }
-        );
-        if (fxRes.ok) {
-          const fxJson = (await fxRes.json()) as {
-            USDBRL?: { bid?: string; pctChange?: string };
-          };
-          const bid = Number(fxJson.USDBRL?.bid);
-          const pct = Number(fxJson.USDBRL?.pctChange);
-          if (Number.isFinite(bid) && bid > 1) {
-            nextUsd = bid;
-            anyLive = true;
-          }
-          if (Number.isFinite(pct)) {
-            nextUsdPct = pct;
-          }
-        }
-      } catch {
-        // Fallback reference rate remains active
-      }
-
-      try {
-        const [xauRes, xagRes] = await Promise.all([
-          fetch('https://api.gold-api.com/price/XAU', { signal: controller.signal }),
-          fetch('https://api.gold-api.com/price/XAG', { signal: controller.signal }),
-        ]);
-        if (xauRes.ok) {
-          const xauJson = (await xauRes.json()) as { price?: number };
-          if (Number.isFinite(xauJson.price) && (xauJson.price || 0) > 500) {
-            nextGoldOzUsd = xauJson.price as number;
-            anyLive = true;
-          }
-        }
-        if (xagRes.ok) {
-          const xagJson = (await xagRes.json()) as { price?: number };
-          if (Number.isFinite(xagJson.price) && (xagJson.price || 0) > 5) {
-            nextSilverOzUsd = xagJson.price as number;
-          }
-        }
-      } catch {
-        // Fallback spot metal reference remains active
-      } finally {
-        window.clearTimeout(timeoutId);
-      }
-
-      if (!active) return;
-
-      const goldGramBrl = (nextGoldOzUsd / 31.1035) * nextUsd;
-      const silverGramBrl = (nextSilverOzUsd / 31.1035) * nextUsd;
-      const nowTime = new Date().toLocaleTimeString('pt-BR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-
-      setQuotes({
-        usdBrl: nextUsd,
-        usdChangePct: nextUsdPct,
-        goldOzUsd: nextGoldOzUsd,
-        goldGramBrl,
-        goldContractKgBrl: goldGramBrl * 1000,
-        silverGramBrl,
-        bronzeKgBrl: 64.8 * (nextUsd / 5.82),
-        bondeUsdRef: 1000000,
-        updatedLabel: anyLive ? `Ao vivo · ${nowTime}` : `Referência · ${nowTime}`,
-        isLive: anyLive,
-      });
-    }
-
-    fetchQuotes();
-    const intervalId = window.setInterval(fetchQuotes, 90000);
-    return () => {
-      active = false;
-      window.clearInterval(intervalId);
-    };
-  }, []);
-
-  const zapQuoteMessage = `Olá Dr. Samuel Mascarenha! Vi a cotação ao vivo na plataforma:\n• Ouro 24k (Au): ${formatCurrencyBrl(
+  const zapQuoteMessage = `Olá Dr. Samuel Mascarenha! Vi a cotação ao vivo na plataforma:\n• Ouro Brasil 24k (Au): ${formatCurrencyBrl(
     quotes.goldGramBrl
-  )}/g (Onça US$ ${quotes.goldOzUsd.toFixed(2)})\n• Contrato Venda Ouro (1 kg): ${formatCurrencyBrl(
+  )}/g (Contrato 1 kg: ${formatCurrencyBrl(
     quotes.goldContractKgBrl
-  )}\n• Dólar (USD): R$ ${quotes.usdBrl.toFixed(2)}\n• Prata (Ag): ${formatCurrencyBrl(
+  )})\n• Ouro EUA (USA): US$ ${quotes.goldOzUsd.toFixed(2)}/oz (US$ ${quotes.goldGramUsd.toFixed(
+    2
+  )}/g)\n• Dólar (USD): R$ ${quotes.usdBrl.toFixed(2)}\n• Prata (Ag): ${formatCurrencyBrl(
     quotes.silverGramBrl
   )}/g | Bronze: ${formatCurrencyBrl(
     quotes.bronzeKgBrl
@@ -176,10 +62,17 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
     onClick: () => void;
   }> = [
     {
-      title: `Ouro 24k (Au) · ${formatCurrencyBrl(quotes.goldGramBrl)}/g`,
-      desc: `Onça US$ ${quotes.goldOzUsd.toFixed(2)} · Compra direta com lastro`,
+      title: `Ouro Brasil (BR) · ${formatCurrencyBrl(quotes.goldGramBrl)}/g`,
+      desc: `Contrato 1kg: ${formatCurrencyBrl(quotes.goldContractKgBrl)} · Compra direta`,
       icon: Coins,
       color: 'text-[#F59E0B]',
+      onClick: onOpenNegotiation,
+    },
+    {
+      title: `Ouro EUA (USA) · US$ ${quotes.goldOzUsd.toFixed(2)}/oz`,
+      desc: `Grama USA: US$ ${quotes.goldGramUsd.toFixed(2)}/g · Spot NY/LBMA`,
+      icon: Coins,
+      color: 'text-[#F5D08A]',
       onClick: onOpenNegotiation,
     },
     {
@@ -191,7 +84,9 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
     },
     {
       title: `Dólar (USD/BRL) · R$ ${quotes.usdBrl.toFixed(2)}`,
-      desc: `Variação ${quotes.usdChangePct >= 0 ? '+' : ''}${quotes.usdChangePct.toFixed(2)}% · Câmbio comercial`,
+      desc: `Variação ${quotes.usdChangePct >= 0 ? '+' : ''}${quotes.usdChangePct.toFixed(
+        2
+      )}% · Câmbio comercial`,
       icon: DollarSign,
       color: 'text-emerald-400',
       onClick: onOpenNegotiation,
@@ -264,17 +159,16 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
 
   return (
     <>
-      {/* Flutuante Desktop/Tablet (Cotações Ouro, Dólar, Commodities, Contrato Ouro & WhatsApp) */}
+      {/* Flutuante Desktop/Tablet (Cotações Ouro BR/USA, Dólar, Commodities, Contrato & WhatsApp movendo de baixo para cima) */}
       <aside
-        aria-label="Notificações flutuantes de cotações do ouro, dólar, commodities e WhatsApp do doutor"
+        aria-label="Notificações flutuantes de cotações do ouro no Brasil e USA, dólar, commodities e WhatsApp do doutor"
         className="hidden sm:flex fixed bottom-3 left-3 z-40 flex-col w-72 md:w-80 bg-[#0B0F17]/95 text-white border border-[#E5B869]/55 rounded-xl shadow-2xl overflow-hidden"
       >
-        {/* Cabeçalho com indicação de cotação ao vivo */}
         <div className="px-3 py-2 border-b border-white/15 flex items-center justify-between gap-2 bg-[#121620]">
           <div className="flex items-center gap-1.5 min-w-0">
             <TrendingUp className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
             <span className="text-[11px] font-semibold text-[#E5B869] truncate">
-              Cotações · Ouro, Dólar & Contrato
+              Cotações · Ouro BR/USA & Dólar
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -294,7 +188,7 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
           </div>
         </div>
 
-        {/* Barra de notificação permanente do Telefone WhatsApp do Dr. Samuel */}
+        {/* Notificação permanente do Telefone WhatsApp do Dr. Samuel */}
         <a
           href={whatsappDirectHref}
           target="_blank"
@@ -314,7 +208,7 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
 
         {!minimized && (
           <div className="p-2.5 space-y-2">
-            {/* Grade de Cotações Instantâneas: Ouro, Dólar, Contrato Venda Ouro, Prata/Bronze */}
+            {/* Grade Ouro Brasil, Ouro EUA, Dólar e Contrato */}
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -322,14 +216,14 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
                 className="slow-light-notify text-left p-2 rounded-lg bg-[#1A140C] hover:bg-[#241B0F] border border-[#E5B869]/40 transition-colors"
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] text-[#E5B869] font-semibold">
-                  <span>Ouro 24k (Au)</span>
+                  <span>Ouro Brasil (24k)</span>
                   <Coins className="w-3 h-3 shrink-0" />
                 </div>
                 <p className="text-xs font-mono font-bold tabular-nums text-white mt-0.5">
                   {formatCurrencyBrl(quotes.goldGramBrl)}/g
                 </p>
                 <p className="text-[9px] font-mono text-slate-300">
-                  Onça US$ {quotes.goldOzUsd.toFixed(0)}
+                  EUA: US$ {quotes.goldOzUsd.toFixed(0)}/oz
                 </p>
               </button>
 
@@ -346,8 +240,7 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
                   R$ {quotes.usdBrl.toFixed(2)}
                 </p>
                 <p className="text-[9px] font-mono text-slate-300">
-                  {quotes.usdChangePct >= 0 ? '+' : ''}
-                  {quotes.usdChangePct.toFixed(2)}% comercial
+                  EUA Au: US$ {quotes.goldGramUsd.toFixed(2)}/g
                 </p>
               </button>
 
@@ -358,10 +251,11 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
               >
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold text-[#F5D08A] truncate">
-                    Contrato Venda do Ouro (1 kg · 999)
+                    Contrato Venda Ouro (1 kg · 999)
                   </p>
                   <p className="text-xs font-mono font-bold tabular-nums text-white">
-                    {formatCurrencyBrl(quotes.goldContractKgBrl)}
+                    {formatCurrencyBrl(quotes.goldContractKgBrl)} · US${' '}
+                    {(quotes.goldContractKgUsd / 1000).toFixed(1)}k
                   </p>
                 </div>
                 <span className="text-[9px] font-semibold text-[#0B0F17] bg-[#E5B869] px-2 py-0.5 rounded shrink-0">
@@ -381,7 +275,7 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
               </div>
             </div>
 
-            {/* Boletim rolante vertical de notificações */}
+            {/* Notificações movendo continuamente de baixo para cima */}
             <div className="h-24 overflow-hidden vertical-marquee-wrapper pt-1 border-t border-white/10">
               <div className="animate-vertical-marquee">
                 {[0, 1].map((dupIdx) => (
@@ -418,20 +312,20 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
         )}
       </aside>
 
-      {/* Versão Flutuante Compacta Mobile (sem ultrapassar 15% da tela) */}
-      <div className="sm:hidden fixed bottom-3 left-3 z-40 flex flex-col items-start gap-1.5">
+      {/* Versão Flutuante Compacta Mobile (posicionada acima da barra do rodapé p/ não colidir) */}
+      <div className="sm:hidden fixed top-[62px] left-3 z-30 flex flex-col items-start gap-1.5">
         {mobileExpanded && (
           <div className="w-72 bg-[#0B0F17]/95 text-white border border-[#E5B869]/55 rounded-xl shadow-2xl overflow-hidden">
             <div className="px-3 py-2 border-b border-white/15 flex items-center justify-between bg-[#121620]">
               <span className="text-[11px] font-semibold text-[#E5B869]">
-                Ouro, Dólar & Contrato Ouro
+                Ouro BR/USA, Dólar & Contrato
               </span>
               <button
                 type="button"
                 onClick={() => setMobileExpanded(false)}
                 className="text-slate-300 hover:text-white"
               >
-                <ChevronDown className="w-4 h-4" />
+                <ChevronUp className="w-4 h-4" />
               </button>
             </div>
 
@@ -447,14 +341,16 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
 
             <div className="p-2.5 grid grid-cols-2 gap-1.5 text-[10px]">
               <div className="p-1.5 rounded bg-white/5 border border-white/10">
-                <p className="text-[#E5B869] font-semibold">Ouro 24k</p>
+                <p className="text-[#E5B869] font-semibold">Ouro BR (24k)</p>
                 <p className="font-mono font-bold text-white">
                   {formatCurrencyBrl(quotes.goldGramBrl)}/g
                 </p>
               </div>
               <div className="p-1.5 rounded bg-white/5 border border-white/10">
-                <p className="text-emerald-300 font-semibold">Dólar (USD)</p>
-                <p className="font-mono font-bold text-white">R$ {quotes.usdBrl.toFixed(2)}</p>
+                <p className="text-emerald-300 font-semibold">Ouro USA / USD</p>
+                <p className="font-mono font-bold text-white">
+                  US$ {quotes.goldOzUsd.toFixed(0)} · R$ {quotes.usdBrl.toFixed(2)}
+                </p>
               </div>
               <button
                 type="button"
@@ -478,18 +374,16 @@ export const FloatingAnnouncementsLeft: React.FC<FloatingAnnouncementsLeftProps>
           </div>
         )}
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setMobileExpanded((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-[10px] font-semibold bg-[#0B0F17] text-[#E5B869] border border-[#E5B869]/50 rounded-lg shadow-md"
-          >
-            <Coins className="w-3.5 h-3.5" />
-            <span>
-              Au {formatCurrencyBrl(quotes.goldGramBrl)} · USD {quotes.usdBrl.toFixed(2)}
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setMobileExpanded((prev) => !prev)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-semibold bg-[#0B0F17]/95 text-[#E5B869] border border-[#E5B869]/50 rounded-lg shadow-md"
+        >
+          <Coins className="w-3.5 h-3.5" />
+          <span>
+            Au BR {formatCurrencyBrl(quotes.goldGramBrl)} · USA ${quotes.goldOzUsd.toFixed(0)}
+          </span>
+        </button>
       </div>
     </>
   );

@@ -19,6 +19,7 @@ import {
   ArrowRight,
   Award,
   Globe,
+  PhoneCall,
 } from 'lucide-react';
 import {
   Appointment,
@@ -31,9 +32,11 @@ import {
   FIELD_LIMITS,
   formatCurrencyBrl,
   OfficeSettings,
+  OFFICIAL_DOCTOR_WHATSAPP_DISPLAY,
   openWhatsAppDirect,
   UserProfile,
 } from '../types/domain';
+import { useMarketQuotes } from '../hooks/useMarketQuotes';
 import {
   createSafeId,
   db,
@@ -136,9 +139,9 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
   onOpenTraderRegistration,
 }) => {
   const [floatingMode, setFloatingMode] = useState<FloatingMode>('negociacao');
-  const [dockExpanded, setDockExpanded] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
-  );
+  const [dockExpanded, setDockExpanded] = useState<boolean>(true);
+  const [goldPhotoError, setGoldPhotoError] = useState(false);
+  const quotes = useMarketQuotes();
 
   // Agendamento state
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -516,6 +519,97 @@ export const WhatsAppScheduler: React.FC<WhatsAppSchedulerProps> = ({
             >
               <ChevronDown className="w-4 h-4" />
             </button>
+          </div>
+
+          {/* Foto + Ícone do Ouro com notificação ao vivo da cotação no Brasil e nos EUA + Zap do Doutor */}
+          <div className="bg-[#121620] text-white px-3 py-2 border-b border-[#E5B869]/40 shrink-0 space-y-1.5">
+            <div className="flex items-center gap-2.5">
+              <div className="relative shrink-0">
+                {!goldPhotoError ? (
+                  <img
+                    src="/src/assets/images/commodities_precious_metals_1796419238847.jpg"
+                    alt="Ouro 24k — Cotação Brasil e EUA"
+                    referrerPolicy="no-referrer"
+                    onError={() => setGoldPhotoError(true)}
+                    className="w-12 h-12 rounded-lg object-cover border-2 border-[#E5B869]"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-lg bg-[#24190C] border-2 border-[#E5B869] flex items-center justify-center text-[#F5D08A]">
+                    <Coins className="w-6 h-6" />
+                  </div>
+                )}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#B45309] border border-[#FFF7E6] text-white flex items-center justify-center"
+                >
+                  <Coins className="w-3 h-3" />
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-semibold text-[#F5D08A] truncate">
+                    Ouro (Au) · Cotação Brasil & EUA
+                  </span>
+                  <a
+                    href={buildWhatsAppUrl(
+                      settings.whatsappNumber,
+                      `Olá Dr. Samuel Mascarenha! Vi a cotação do Ouro Brasil (${formatCurrencyBrl(
+                        quotes.goldGramBrl
+                      )}/g) e EUA (US$ ${quotes.goldOzUsd.toFixed(
+                        2
+                      )}/oz) e quero abrir contrato e negociação.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[9px] font-semibold text-emerald-300 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <PhoneCall className="w-2.5 h-2.5" />
+                    <span>{OFFICIAL_DOCTOR_WHATSAPP_DISPLAY}</span>
+                  </a>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono tabular-nums">
+                  <div className="px-2 py-1 rounded bg-white/5 border border-[#E5B869]/30">
+                    <span className="block text-[9px] font-sans text-slate-300">Brasil (24k)</span>
+                    <span className="font-bold text-white">
+                      {formatCurrencyBrl(quotes.goldGramBrl)}/g
+                    </span>
+                  </div>
+                  <div className="px-2 py-1 rounded bg-white/5 border border-emerald-400/30">
+                    <span className="block text-[9px] font-sans text-slate-300">EUA (Spot USA)</span>
+                    <span className="font-bold text-emerald-300">
+                      US$ {quotes.goldOzUsd.toFixed(0)}/oz
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Faixa notificando de baixo para cima dentro do flutuante */}
+            <div className="h-5 overflow-hidden vertical-marquee-wrapper rounded bg-[#080B12] border border-white/10 px-2">
+              <div className="animate-vertical-marquee-fast">
+                {[0, 1].map((dupIdx) => (
+                  <div key={dupIdx} aria-hidden={dupIdx === 1} className="space-y-1 pb-1">
+                    <p className="h-4 leading-4 text-[9px] text-[#F5D08A] font-mono truncate">
+                      BR Contrato Ouro 1kg: {formatCurrencyBrl(quotes.goldContractKgBrl)} · USD R${' '}
+                      {quotes.usdBrl.toFixed(2)}
+                    </p>
+                    <p className="h-4 leading-4 text-[9px] text-emerald-300 font-mono truncate">
+                      USA Ouro: US$ {quotes.goldOzUsd.toFixed(2)}/oz · US${' '}
+                      {quotes.goldGramUsd.toFixed(2)}/g
+                    </p>
+                    <p className="h-4 leading-4 text-[9px] text-slate-200 font-mono truncate">
+                      Prata {formatCurrencyBrl(quotes.silverGramBrl)}/g · Bronze{' '}
+                      {formatCurrencyBrl(quotes.bronzeKgBrl)}/kg
+                    </p>
+                    <p className="h-4 leading-4 text-[9px] text-emerald-300 font-semibold truncate">
+                      Zap Direto Dr. Samuel: {OFFICIAL_DOCTOR_WHATSAPP_DISPLAY} · Contrato & Negócios
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="p-3 overflow-y-auto space-y-2.5 text-xs flex-1">
